@@ -40,6 +40,23 @@ Top worst cross-split near-duplicate pairs (among top 50: `train↔val`: 28, `te
 - `train/182.png` ↔ `val/51.png` (dHash distance = **3**)
 - `train/74.png` ↔ `val/17.png` (dHash distance = **3**)
 
+## Phase 1 Cleanup & Leakage-Free Re-Split Proof (Measured Locally)
+
+Executed locally via:
+1. `python -m kbo_cv.data.clean_labels --pool-dataset dataset ...`
+2. `python -m kbo_cv.data.group_split --hamming-threshold 8 ...`
+3. `python -m kbo_cv.data.leakage_audit --dataset-dir outputs/dataset_v2_clean --hamming-threshold 8`
+
+| Metric | v1 Raw Dataset | v2 Cleaned Group Split | Delta |
+| :--- | ---: | ---: | ---: |
+| Total images | 337 | 337 | 0 |
+| Split counts (`train / val / test`) | `235 / 68 / 34` | `234 / 54 / 49` | 264 atomic groups |
+| Total labeled boxes | 1,130 | 1,129 | -1 (`class_id=8` removed) |
+| Invalid class IDs (`>= 7`) | **1** (`train/209.txt:2`) | **0** | **-100%** |
+| Cross-split basename collisions | `68` (`train∩val`) | **0** (split-prefixed) | **-100%** |
+| Flagged `dHash<=8` cross-split pairs | **54** | **0** | **-100%** |
+| Leaked unique frames | **59 (17.5%)** | **0 (0.0%)** | **-17.5%p** |
+
 ## Controlled Ablation Table (Exp-0 to Exp-4)
 
 | Exp | Change (Single Variable) | mAP@50 | Mean Prec | Mean Rec | `runner` Prec | ClsErr | LocErr | DupErr | BgFP (UI) | Missed FN |

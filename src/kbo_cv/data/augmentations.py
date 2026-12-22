@@ -11,7 +11,8 @@ from kbo_cv.constants import DEFAULT_UI_ZONES
 def _validate_rgb_uint8(image: np.ndarray) -> None:
     if image.ndim != 3 or image.shape[2] != 3 or image.dtype != np.uint8:
         raise ValueError(
-            f"Expected RGB uint8 array of shape (H, W, 3), got shape={image.shape}, dtype={image.dtype}"
+            "Expected RGB uint8 array of shape (H, W, 3), "
+            f"got shape={image.shape}, dtype={image.dtype}"
         )
 
 
@@ -117,7 +118,7 @@ class DirectionalMotionBlurTransform:
         padded = np.pad(image.astype(np.float32), ((mid, mid), (mid, mid), (0, 0)), mode="edge")
         out = np.zeros((h, w, 3), dtype=np.float32)
         nz_ys, nz_xs = np.nonzero(kernel)
-        for ky, kx in zip(nz_ys, nz_xs):
+        for ky, kx in zip(nz_ys, nz_xs, strict=True):
             weight = kernel[ky, kx]
             out += weight * padded[ky : ky + h, kx : kx + w, :]
         return np.clip(out, 0.0, 255.0).astype(np.uint8)

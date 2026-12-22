@@ -77,22 +77,25 @@ class EvaluationReport(BaseModel):
         lines = [
             (
                 "| Class | GT | Prec | Rec | F1 | AP@50 | TP | ClsErr | LocErr | "
-                "DupErr | BgFP (UI) | FN |"
+                "BothErr | DupErr | BgFP (UI) | FN |"
             ),
-            "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            (
+                "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
+                "---: | ---: | ---: | ---: |"
+            ),
         ]
         for cm in self.per_class:
             e = cm.errors
             lines.append(
                 f"| {cm.class_name} | {cm.gt_count} | {cm.precision:.3f} | {cm.recall:.3f} | "
                 f"{cm.f1:.3f} | {cm.ap50:.3f} | {e.tp} | {e.class_error} | {e.loc_error} | "
-                f"{e.dup_error} | {e.bg_fp} ({e.ui_bg_fp}) | {e.missed_fn} |"
+                f"{e.both_error} | {e.dup_error} | {e.bg_fp} ({e.ui_bg_fp}) | {e.missed_fn} |"
             )
         te = self.total_errors
         lines.append(
             f"| **ALL / MEAN** | {sum(c.gt_count for c in self.per_class)} | "
             f"{self.mean_precision:.3f} | {self.mean_recall:.3f} | - | **{self.map50:.3f}** | "
-            f"{te.tp} | {te.class_error} | {te.loc_error} | {te.dup_error} | "
+            f"{te.tp} | {te.class_error} | {te.loc_error} | {te.both_error} | {te.dup_error} | "
             f"{te.bg_fp} ({te.ui_bg_fp}) | {te.missed_fn} |"
         )
         return "\n".join(lines)
@@ -252,6 +255,8 @@ def evaluate_yolo_predictions(
     ui_zones: dict[str, tuple[float, float, float, float]] | None = None,
 ) -> EvaluationReport:
     """Evaluate YOLO predictions against ground truth with TIDE error breakdown."""
+    if pred_format not in ("cls_xywh_conf", "cls_conf_xywh"):
+        raise ValueError(f"Unsupported pred_format: {pred_format}")
     zones = DEFAULT_UI_ZONES if ui_zones is None else ui_zones
     nc = len(class_names)
     bg_idx = nc
@@ -286,24 +291,19 @@ def evaluate_yolo_predictions(
             pred_counts[pred.cls_id] += 1
             err = per_class_errors[pred.cls_id]
 
-            same_unmatched = [
-                (g.cls_id == pred.cls_id) and (not matched[i]) for i, g in enumerate(gts)
-            ]
-            same_matched = [(g.cls_id == pred.cls_id) and matched[i] for i, g in enumerate(gts)]
-            diff_class = [g.cls_id != pred.cls_id for g in gts]
             same_any = [g.cls_id == pred.cls_id for g in gts]
+            diff_class = [g.cls_id != pred.cls_id for g in gts]
 
-            iou_su, idx_su = _best_match(pred, gts, same_unmatched)
-            if idx_su >= 0 and iou_su >= iou_pos:
-                matched[idx_su] = True
-                err.tp += 1
-                cm[pred.cls_id, pred.cls_id] += 1
-                continue
-
-            iou_sm, _ = _best_match(pred, gts, same_matched)
-            if iou_sm >= iou_pos:
-                err.dup_error += 1
-                cm[pred.cls_id, bg_idx] += 1
+            # Match against highest-IoU same-class GT overall to stay consistent with AP@50
+            iou_sa, idx_sa = _best_match(pred, gts, same_any)
+            if idx_sa >= 0 and iou_sa >= iou_pos:
+                if not matched[idx_sa]:
+                    matched[idx_sa] = True
+                    err.tp += 1
+                    cm[pred.cls_id, pred.cls_id] += 1
+                else:
+                    err.dup_error += 1
+                    cm[pred.cls_id, bg_idx] += 1
                 continue
 
             iou_dc, idx_dc = _best_match(pred, gts, diff_class)
@@ -316,7 +316,6 @@ def evaluate_yolo_predictions(
                     cm[pred.cls_id, bg_idx] += 1
                 continue
 
-            iou_sa, _ = _best_match(pred, gts, same_any)
             if iou_sa >= iou_bg:
                 err.loc_error += 1
                 cm[pred.cls_id, bg_idx] += 1

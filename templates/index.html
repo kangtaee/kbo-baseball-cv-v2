@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KBO Baseball CV v2 — Evaluation &amp; Inspector</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" crossorigin="anonymous">
+  <style>
+    body { background: #f3f4f6; font-family: system-ui, -apple-system, sans-serif; }
+    .canvas-stage {
+      background: #111827;
+      border-radius: 12px;
+      padding: 8px;
+      min-height: 280px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: auto;
+    }
+    canvas { max-width: 100%; height: auto; border-radius: 8px; }
+    .class-chip { font-size: 0.8rem; padding: 2px 8px; border-radius: 999px; color: #fff; }
+  </style>
+</head>
+<body>
+<nav class="navbar navbar-dark bg-dark px-4">
+  <span class="navbar-brand fw-semibold">KBO Baseball CV v2</span>
+  <span class="badge bg-secondary" id="healthBadge">Checking backend...</span>
+</nav>
+
+<main class="container-fluid px-4 py-3">
+  <ul class="nav nav-tabs mb-3" role="tablist">
+    <li class="nav-item">
+      <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabInspector" type="button">
+        Canvas Inspector
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabCompare" type="button">
+        v1 vs v2 Compare
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabVideo" type="button">
+        Async Video Jobs
+      </button>
+    </li>
+  </ul>
+
+  <div class="tab-content">
+    <section class="tab-pane fade show active" id="tabInspector">
+      <div class="row g-3">
+        <div class="col-lg-4">
+          <div class="card p-3 mb-3">
+            <h6 class="fw-semibold">1. Input &amp; Inference</h6>
+            <input type="file" id="imageInput" accept="image/*" class="form-control mb-2">
+            <div class="row g-2 mb-2">
+              <div class="col-6">
+                <select id="modelVersion" class="form-select form-select-sm">
+                  <option value="v2" selected>Model v2</option>
+                  <option value="v1">Model v1</option>
+                </select>
+              </div>
+              <div class="col-6 d-flex align-items-center">
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input" type="checkbox" id="chkUiMask">
+                  <label class="form-check-label small" for="chkUiMask">UI Mask</label>
+                </div>
+              </div>
+            </div>
+            <div class="form-check form-switch mb-2">
+              <input class="form-check-input" type="checkbox" id="chkRoleRefiner" checked>
+              <label class="form-check-label small" for="chkRoleRefiner">Uniform-Anchor Role Refiner</label>
+            </div>
+            <div class="d-flex gap-2">
+              <button class="btn btn-primary btn-sm flex-grow-1" id="btnPredict" type="button">Predict</button>
+              <button class="btn btn-outline-success btn-sm" id="btnSave" type="button" disabled>Save</button>
+            </div>
+            <div class="small text-muted mt-2" id="inspectorStatus"></div>
+          </div>
+
+          <div class="card p-3 mb-3">
+            <h6 class="fw-semibold">2. Live Canvas Filters (No Re-Inference)</h6>
+            <label for="confSlider" class="form-label small mb-1">
+              Confidence threshold: <strong id="confLabel">0.25</strong>
+            </label>
+            <input type="range" id="confSlider" min="0" max="100" value="25" class="form-range">
+            <div class="d-flex flex-wrap gap-2 mt-2" id="classToggles"></div>
+          </div>
+
+          <div class="card p-3">
+            <h6 class="fw-semibold">3. Built-in Sample Frames</h6>
+            <div class="d-flex flex-wrap gap-1" id="sampleList"></div>
+          </div>
+        </div>
+
+        <div class="col-lg-8">
+          <div class="card p-3 mb-3">
+            <div class="canvas-stage">
+              <canvas id="overlayCanvas"></canvas>
+            </div>
+          </div>
+          <div class="card p-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <h6 class="fw-semibold mb-0">Saved Experiments (SQLite)</h6>
+              <button class="btn btn-outline-secondary btn-sm" id="btnRefreshSaved" type="button">Refresh</button>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-sm mb-0">
+                <thead class="table-light">
+                  <tr><th>ID</th><th>Filename</th><th>Model</th><th>Boxes</th><th>Created</th><th>Action</th></tr>
+                </thead>
+                <tbody id="savedBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-pane fade" id="tabCompare">
+      <div class="card p-3 mb-3">
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+          <input type="file" id="compareInput" accept="image/*" class="form-control form-control-sm" style="max-width: 320px;">
+          <button class="btn btn-primary btn-sm" id="btnCompare" type="button">Compare v1 vs v2</button>
+          <span class="small text-muted" id="compareSummary"></span>
+        </div>
+      </div>
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="card p-2">
+            <div class="small fw-semibold mb-1">v1 Baseline</div>
+            <div class="canvas-stage"><canvas id="compareCanvasV1"></canvas></div>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="card p-2">
+            <div class="small fw-semibold mb-1">v2 (UI Mask + Role Refiner)</div>
+            <div class="canvas-stage"><canvas id="compareCanvasV2"></canvas></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-pane fade" id="tabVideo">
+      <div class="card p-3">
+        <h6 class="fw-semibold">Async Video Analysis (ThreadPool + SSE Progress)</h6>
+        <div class="d-flex gap-2 align-items-center flex-wrap mb-3">
+          <input type="file" id="videoInput" accept="video/*" class="form-control form-control-sm" style="max-width: 340px;">
+          <button class="btn btn-primary btn-sm" id="btnStartJob" type="button">Submit Video Job</button>
+        </div>
+        <div class="progress mb-2" style="height: 22px;">
+          <div class="progress-bar" id="jobProgressBar" style="width: 0%">0%</div>
+        </div>
+        <div class="small text-muted mb-2" id="jobStatusText">No active job.</div>
+        <video id="jobVideo" class="d-none rounded w-100" style="max-height: 460px;" controls></video>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" crossorigin="anonymous"></script>
+<script>
+  const CLASS_NAMES = {{ class_names | tojson }};
+  const ALL_CLASSES = new Set(CLASS_NAMES);
+  const CLASS_COLORS = {
+    judge: '#2563eb',
+    batter: '#06b6d4',
+    catcher: '#92400e',
+    pitcher: '#059669',
+    infielder: '#4338ca',
+    outfielder: '#db2777',
+    runner: '#dc2626',
+  };
+
+  let lastPrediction = null;
+  let lastImageEl = null;
+  let liveConf = 0.25;
+  const enabledClasses = new Set(CLASS_NAMES);
+  let activeEventSource = null;
+  let jobSubmissionSeq = 0;
+
+  function formatApiError(data, fallback) {
+    if (!data || !data.detail) return fallback;
+    if (typeof data.detail === 'string') return data.detail;
+    if (Array.isArray(data.detail)) {
+      return data.detail.map((e) => e.msg || JSON.stringify(e)).join('; ');
+    }
+    return fallback;
+  }
+
+  async function safeFetchJson(url, options) {
+    const res = await fetch(url, options);
+    let data = null;
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      data = await res.json();
+    }
+    if (!res.ok) {
+      throw new Error(formatApiError(data, `Request failed (${res.status})`));
+    }
+    return data;
+  }
+
+  function renderClassToggles() {
+    const container = document.getElementById('classToggles');
+    container.replaceChildren();
+    CLASS_NAMES.forEach((cls) => {
+      const label = document.createElement('label');
+      label.className = 'd-flex align-items-center gap-1 small';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'form-check-input mt-0';
+      cb.checked = enabledClasses.has(cls);
+      cb.addEventListener('change', () => {
+        if (cb.checked) enabledClasses.add(cls);
+        else enabledClasses.delete(cls);
+        redrawInspector();
+      });
+      const chip = document.createElement('span');
+      chip.className = 'class-chip';
+      chip.style.background = CLASS_COLORS[cls] || '#374151';
+      chip.textContent = cls;
+      label.append(cb, chip);
+      container.appendChild(label);
+    });
+  }
+
+  function drawBoxesOnCanvas(canvas, img, detections, confThreshold, allowedClasses) {
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+    ctx.lineWidth = Math.max(2, Math.round(canvas.width / 420));
+    ctx.font = `bold ${Math.max(12, Math.round(canvas.width / 64))}px system-ui, sans-serif`;
+
+    detections.forEach((det) => {
+      if (det.confidence < confThreshold) return;
+      if (!allowedClasses.has(det.class_name)) return;
+      const x = det.x1 * canvas.width;
+      const y = det.y1 * canvas.height;
+      const w = (det.x2 - det.x1) * canvas.width;
+      const h = (det.y2 - det.y1) * canvas.height;
+      const color = CLASS_COLORS[det.class_name] || '#f59e0b';
+
+      ctx.strokeStyle = color;
+      ctx.strokeRect(x, y, w, h);
+
+      const text = `${det.class_name} ${det.confidence.toFixed(2)}`;
+      const tw = ctx.measureText(text).width + 8;
+      const th = Math.max(18, Math.round(canvas.width / 48));
+      ctx.fillStyle = color;
+      ctx.fillRect(x, Math.max(0, y - th), tw, th);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(text, x + 4, Math.max(th - 5, y - 5));
+    });
+  }
+
+  function redrawInspector() {
+    if (!lastImageEl || !lastPrediction) return;
+    drawBoxesOnCanvas(
+      document.getElementById('overlayCanvas'),
+      lastImageEl,
+      lastPrediction.detections,
+      liveConf,
+      enabledClasses,
+    );
+  }
+
+  function loadImage(url) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Failed to load image'));
+      img.src = url;
+    });
+  }
+
+  async function refreshHealth() {
+    const badge = document.getElementById('healthBadge');
+    try {
+      const data = await safeFetchJson('/health');
+      badge.textContent = `v1:${data.v1_mode} | v2:${data.v2_mode}`;
+    } catch {
+      badge.textContent = 'Health check failed';
+    }
+  }
+
+  async function refreshSamples() {
+    const container = document.getElementById('sampleList');
+    container.replaceChildren();
+    try {
+      const items = await safeFetchJson('/api/samples');
+      if (!items.length) {
+        const span = document.createElement('span');
+        span.className = 'small text-muted';
+        span.textContent = 'No sample frames found.';
+        container.appendChild(span);
+        return;
+      }
+      items.forEach((sample) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-outline-secondary btn-sm';
+        btn.textContent = sample.name;
+        btn.addEventListener('click', async () => {
+          const statusEl = document.getElementById('inspectorStatus');
+          try {
+            const blobRes = await fetch(sample.url);
+            if (!blobRes.ok) throw new Error(`Failed to fetch sample (${blobRes.status})`);
+            const blob = await blobRes.blob();
+            const file = new File([blob], sample.name, { type: blob.type || 'image/png' });
+            await runPredict(file);
+          } catch (err) {
+            statusEl.textContent = err.message || 'Sample load failed.';
+          }
+        });
+        container.appendChild(btn);
+      });
+    } catch {
+      const span = document.createElement('span');
+      span.className = 'small text-danger';
+      span.textContent = 'Failed to load samples.';
+      container.appendChild(span);
+    }
+  }
+
+  async function runPredict(file) {
+    const statusEl = document.getElementById('inspectorStatus');
+    const saveBtn = document.getElementById('btnSave');
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('model_version', document.getElementById('modelVersion').value);
+    fd.append('conf', '0.05');
+    fd.append('apply_ui_mask', String(document.getElementById('chkUiMask').checked));
+    fd.append('apply_role_refiner', String(document.getElementById('chkRoleRefiner').checked));
+
+    statusEl.textContent = `Running inference: ${file.name}...`;
+    saveBtn.disabled = true;
+    try {
+      const data = await safeFetchJson('/api/predict', { method: 'POST', body: fd });
+      lastPrediction = data;
+      lastImageEl = await loadImage(data.image_url);
+      redrawInspector();
+      statusEl.textContent = `${data.original_filename} · ${data.detections.length} boxes (${data.backend_mode})`;
+      saveBtn.disabled = false;
+    } catch (err) {
+      statusEl.textContent = err.message || 'Prediction failed.';
+    }
+  }
+
+  async function refreshSaved() {
+    const tbody = document.getElementById('savedBody');
+    tbody.replaceChildren();
+    try {
+      const rows = await safeFetchJson('/api/experiments');
+      if (!rows.length) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 6;
+        td.className = 'text-center text-muted py-2';
+        td.textContent = 'No saved experiments yet.';
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+      rows.forEach((item) => {
+        const tr = document.createElement('tr');
+        const tdId = document.createElement('td');
+        tdId.textContent = item.id.slice(0, 8);
+        const tdFile = document.createElement('td');
+        tdFile.textContent = item.original_filename;
+        const tdVer = document.createElement('td');
+        tdVer.textContent = item.model_version;
+        const tdCnt = document.createElement('td');
+        tdCnt.textContent = String(item.detection_count);
+        const tdTime = document.createElement('td');
+        tdTime.textContent = item.created_at;
+        const tdAct = document.createElement('td');
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-outline-danger btn-sm py-0';
+        delBtn.textContent = 'Delete';
+        delBtn.addEventListener('click', async () => {
+          try {
+            const delRes = await fetch(`/api/experiments/${encodeURIComponent(item.id)}`, {
+              method: 'DELETE',
+            });
+            if (!delRes.ok) throw new Error(`Delete failed (${delRes.status})`);
+            await refreshSaved();
+          } catch (err) {
+            document.getElementById('inspectorStatus').textContent = err.message;
+          }
+        });
+        tdAct.appendChild(delBtn);
+        tr.append(tdId, tdFile, tdVer, tdCnt, tdTime, tdAct);
+        tbody.appendChild(tr);
+      });
+    } catch (err) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 6;
+      td.className = 'text-center text-danger py-2';
+      td.textContent = err.message || 'Failed to load experiments.';
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    }
+  }
+
+  document.getElementById('confSlider').addEventListener('input', (e) => {
+    liveConf = parseInt(e.target.value, 10) / 100.0;
+    document.getElementById('confLabel').textContent = liveConf.toFixed(2);
+    redrawInspector();
+  });
+
+  document.getElementById('btnPredict').addEventListener('click', async () => {
+    const input = document.getElementById('imageInput');
+    if (!input.files || !input.files.length) {
+      document.getElementById('inspectorStatus').textContent = 'Select an image first.';
+      return;
+    }
+    await runPredict(input.files[0]);
+  });
+
+  document.getElementById('btnSave').addEventListener('click', async () => {
+    if (!lastPrediction) return;
+    const statusEl = document.getElementById('inspectorStatus');
+    try {
+      await safeFetchJson('/api/experiments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: lastPrediction.id,
+          original_filename: lastPrediction.original_filename,
+          image_url: lastPrediction.image_url,
+          model_version: lastPrediction.model_version,
+          detections: lastPrediction.detections,
+        }),
+      });
+      document.getElementById('btnSave').disabled = true;
+      await refreshSaved();
+    } catch (err) {
+      statusEl.textContent = err.message || 'Save failed.';
+    }
+  });
+
+  document.getElementById('btnRefreshSaved').addEventListener('click', refreshSaved);
+
+  document.getElementById('btnCompare').addEventListener('click', async () => {
+    const input = document.getElementById('compareInput');
+    const summaryEl = document.getElementById('compareSummary');
+    if (!input.files || !input.files.length) {
+      summaryEl.textContent = 'Select an image to compare.';
+      return;
+    }
+    const fd = new FormData();
+    fd.append('file', input.files[0]);
+    fd.append('conf', liveConf.toFixed(2));
+    try {
+      const data = await safeFetchJson('/api/compare', { method: 'POST', body: fd });
+      const img = await loadImage(data.image_url);
+      drawBoxesOnCanvas(document.getElementById('compareCanvasV1'), img, data.v1_detections, 0.0, ALL_CLASSES);
+      drawBoxesOnCanvas(document.getElementById('compareCanvasV2'), img, data.v2_detections, 0.0, ALL_CLASSES);
+      summaryEl.textContent = `v1=${data.v1_detections.length} (UI:${data.v1_ui_fp_count}) | v2=${data.v2_detections.length} (UI:${data.v2_ui_fp_count}) | ΔUI=${data.delta_ui_fp}`;
+    } catch (err) {
+      summaryEl.textContent = err.message || 'Comparison failed.';
+    }
+  });
+
+  document.getElementById('btnStartJob').addEventListener('click', async () => {
+    const input = document.getElementById('videoInput');
+    const btn = document.getElementById('btnStartJob');
+    const statusEl = document.getElementById('jobStatusText');
+    const bar = document.getElementById('jobProgressBar');
+    const videoEl = document.getElementById('jobVideo');
+    if (!input.files || !input.files.length) {
+      statusEl.textContent = 'Select a video file first.';
+      return;
+    }
+
+    const seq = ++jobSubmissionSeq;
+    bar.style.width = '0%';
+    bar.textContent = '0%';
+    videoEl.classList.add('d-none');
+    videoEl.removeAttribute('src');
+    btn.disabled = true;
+
+    const fd = new FormData();
+    fd.append('file', input.files[0]);
+    try {
+      const job = await safeFetchJson('/api/jobs/video', { method: 'POST', body: fd });
+      if (seq !== jobSubmissionSeq) return;
+
+      if (activeEventSource) {
+        activeEventSource.close();
+        activeEventSource = null;
+      }
+      statusEl.textContent = `Job ${job.job_id.slice(0, 8)} queued...`;
+      const es = new EventSource(`/api/jobs/${encodeURIComponent(job.job_id)}/events`);
+      activeEventSource = es;
+
+      es.onmessage = (evt) => {
+        if (seq !== jobSubmissionSeq) {
+          es.close();
+          return;
+        }
+        let payload;
+        try {
+          payload = JSON.parse(evt.data);
+        } catch {
+          statusEl.textContent = 'Received malformed progress event.';
+          es.close();
+          return;
+        }
+        if (payload.error) {
+          statusEl.textContent = payload.error;
+          es.close();
+          return;
+        }
+        bar.style.width = `${payload.progress}%`;
+        bar.textContent = `${payload.progress}%`;
+        statusEl.textContent = `${payload.status.toUpperCase()} · ${payload.message}`;
+        if (payload.status === 'completed' || payload.status === 'failed') {
+          es.close();
+          if (payload.video_url) {
+            videoEl.src = payload.video_url;
+            videoEl.classList.remove('d-none');
+          }
+        }
+      };
+
+      es.onerror = () => {
+        if (seq === jobSubmissionSeq) {
+          statusEl.textContent = 'Progress stream disconnected.';
+        }
+        es.close();
+      };
+    } catch (err) {
+      if (seq === jobSubmissionSeq) {
+        statusEl.textContent = err.message || 'Job submission failed.';
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  renderClassToggles();
+  refreshHealth();
+  refreshSamples();
+  refreshSaved();
+</script>
+</body>
+</html>

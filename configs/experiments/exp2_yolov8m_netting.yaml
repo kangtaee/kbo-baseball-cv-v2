@@ -1,0 +1,14 @@
+name: exp2_yolov8m_netting
+arch: yolov8
+weights: yolov8m.pt
+data_yaml: dataset_v2/data.yaml
+epochs: 50
+imgsz: 640
+batch: 16
+seed: 42
+amp: true
+project: runs
+augmentations:
+  netting_prob: 0.35
+  motion_blur_prob: 0.25
+  ui_mask_prob: 0.0

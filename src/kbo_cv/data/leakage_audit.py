@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from kbo_cv.constants import IMAGE_EXTENSIONS
 
 _TIMESTAMP_RE = re.compile(
-    r"(?<!\d)(\d{4})_(\d{2})_(\d{2})_(\d{2})_(\d{2})_(\d{2})(?:_(\d{1,6}))?(?!\d)"
+    r"(?<!\d)(\d{4})_(\d{2})_(\d{2})_(\d{2})_(\d{2})_(\d{2})(?:_(\d+))?(?!\d)"
 )
 
 
@@ -56,7 +56,7 @@ def parse_frame_timestamp(filename: str) -> datetime | None:
         return None
     year, month, day, hour, minute, second = (int(match.group(i)) for i in range(1, 7))
     frac = match.group(7)
-    microsecond = int(frac.ljust(6, "0")) if frac else 0
+    microsecond = int(frac[:6].ljust(6, "0")) if frac else 0
     try:
         return datetime(year, month, day, hour, minute, second, microsecond)
     except ValueError:
@@ -183,7 +183,7 @@ def audit_split_leakage(
         leaked_frame_ratio=leaked_ratio,
         time_threshold_sec=time_threshold_sec,
         hamming_threshold=hamming_threshold,
-        worst_pairs=flagged_pairs[:max_reported_pairs],
+        worst_pairs=flagged_pairs[: max(0, max_reported_pairs)],
     )
 
 

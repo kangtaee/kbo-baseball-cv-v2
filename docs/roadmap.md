@@ -2,23 +2,29 @@
 
 - [x] **Phase 0 — Evaluation & Audit Foundation**
   - [x] Repo scaffold (`kbo-baseball-cv-v2`, `pyproject.toml`, `configs/classes.yaml`)
-  - [x] Cross-split leakage auditor (`timestamp` + `dHash`)
+  - [x] Cross-split leakage auditor (`timestamp` + `dHash`) & real v1 audit executed (`59/337` leaked frames, `17.5%`)
   - [x] Union-Find leakage-free `group_split` with `explicit_test_groups`
   - [x] TIDE-style detection evaluator (`tp`, `class_error`, `loc_error`, `both_error`, `dup_error`, `bg_fp`, `ui_bg_fp`, `missed_fn`)
   - [x] Pure NumPy/Pillow KBO domain augmentations (netting, directional motion blur, UI mask)
-  - [x] Colab Phase 0 execution notebook (`01_phase0_audit_and_baseline.ipynb`)
-  - [ ] Run Phase 0 notebook on Google Drive v1 dataset & record Exp-0 numbers in `docs/experiments.md`
-- [ ] **Phase 1 — Gold Benchmark & Semi-Automated Data Pipeline**
-  - [ ] Collect multi-stadium / multi-broadcaster KBO frames with pHash deduplication
-  - [ ] Freeze Unseen-Game Gold Test Set (300–500 carefully reviewed frames)
-  - [ ] Foundation model auto-labeling + uncertainty Active Learning rounds
-- [ ] **Phase 2 — Controlled Domain Ablations (Exp-1 to Exp-4)**
-  - [ ] Synthetic netting + directional motion blur ablation
-  - [ ] Broadcast UI masking & hard negative mining
-  - [ ] Dynamic team-uniform anchor `role_refiner.py` (`runner` vs `infielder`)
-- [ ] **Phase 3 — Architecture Comparison & Inference Optimization**
-  - [ ] `YOLOv8m` vs `YOLO11m` vs `RT-DETR` on the Gold Test Set
-  - [ ] `PyTorch FP32` vs `ONNX Runtime` (CPU/GPU) vs `TensorRT FP16` latency/FPS/ΔmAP table
-- [ ] **Phase 4 — Downstream Pitch Analysis & Web Demo**
-  - [ ] Pitch-view clip filter + pitcher 2D pose release-point detection + Ghost Overlay MP4
-  - [ ] FastAPI + SQLite + async worker (SSE progress) + Canvas dynamic overlay (v1 vs v2)
+  - [x] Colab Phase 0 notebook (`01_phase0_audit_and_baseline.ipynb`)
+- [x] **Phase 1 — Data Hygiene & Semi-Automated Pipeline (Code Complete)**
+  - [x] `clean_labels.py`: label sanitizer (`class_id=8` removal, bounds, dup IoU) & collision-safe split pooling
+  - [x] `extract_frames.py`: video frame sampler + dHash deduplication
+  - [x] `auto_label.py`: Teacher protocol, NMS, broadcast UI-zone suppression, manifest export
+  - [x] `active_learning.py`: uncertainty + role-competition scoring with dHash diversity selection
+  - [x] Real v1 → v2 local cleanup executed (`0` invalid labels, `0` leaked frames)
+- [x] **Phase 2 — Controlled Ablations & Role Refiner (Code Complete)**
+  - [x] `role_refiner.py`: dynamic team-uniform Lab anchor disambiguation (`runner` vs `infielder`)
+  - [x] `train.py` + `configs/experiments/exp1..exp5.yaml` (`YOLOv8m`, `YOLO11m`, `RT-DETR-L`)
+  - [x] Colab training notebook (`02_train_and_ablation.ipynb`)
+- [x] **Phase 3 — Export & Latency Benchmark (Code Complete)**
+  - [x] `export_bench.py`: warm-up/mean/P50/P95/FPS benchmark & ONNX/TensorRT export helpers
+  - [x] Colab benchmark notebook (`03_bench_and_pitch_pose.ipynb`)
+- [x] **Phase 4 — Downstream Pitch Analysis & Production Web Demo (Code Complete)**
+  - [x] `pitch_analysis/`: pitch-view segmenter, scale-invariant 2D pose release detector, release-aligned Ghost Overlay & safe H.264 `ffmpeg` transcoder
+  - [x] `app/`: FastAPI factory, SQLite repository (parameterized queries), upload validation, ThreadPool async video jobs + SSE progress, Canvas dynamic overlay & v1-vs-v2 compare UI (XSS-safe DOM)
+  - [x] `Dockerfile` (non-root + `ffmpeg`) & `.github/workflows/ci.yml` (`ruff` + `pytest --cov-fail-under=80`)
+- [ ] **Target GPU Execution (Google Colab T4)**
+  - [ ] Run `01_phase0_audit_and_baseline.ipynb` with Drive `best.pt` to record Exp-0 metrics
+  - [ ] Run `02_train_and_ablation.ipynb` to record Exp-1..Exp-5 metrics
+  - [ ] Run `03_bench_and_pitch_pose.ipynb` to record ONNX/TensorRT FP16 latencies & pose demo clips

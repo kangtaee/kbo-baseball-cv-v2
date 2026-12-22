@@ -89,7 +89,7 @@ def assign_groups(
         if ts is not None:
             timed.append((ts, idx))
     timed.sort(key=lambda item: item[0])
-    for (prev_ts, prev_idx), (curr_ts, curr_idx) in zip(timed, timed[1:]):
+    for (prev_ts, prev_idx), (curr_ts, curr_idx) in zip(timed, timed[1:], strict=False):
         if (curr_ts - prev_ts).total_seconds() <= session_gap_sec:
             uf.union(prev_idx, curr_idx)
 
@@ -109,7 +109,9 @@ def assign_groups(
     group_label_by_root: dict[int, str] = {}
     auto_idx = 0
     for root in sorted(members_by_root.keys()):
-        explicit_in_group = sorted({explicit_ids[i] for i in members_by_root[root] if explicit_ids[i]})
+        explicit_in_group = sorted(
+            {explicit_ids[i] for i in members_by_root[root] if explicit_ids[i]}
+        )
         if explicit_in_group:
             group_label_by_root[root] = explicit_in_group[0]
         else:
@@ -226,7 +228,11 @@ def materialize_split(
 
     manifest_path = out_dir / "split_manifest.json"
     manifest_path.write_text(
-        json.dumps({"counts": copied_counts, "splits": manifest_splits}, ensure_ascii=False, indent=2),
+        json.dumps(
+            {"counts": copied_counts, "splits": manifest_splits},
+            ensure_ascii=False,
+            indent=2,
+        ),
         encoding="utf-8",
     )
 
