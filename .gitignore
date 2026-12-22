@@ -1,0 +1,36 @@
+# Virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Datasets & artifacts (stored on Google Drive / Hugging Face)
+/data/
+/dataset/
+/runs/
+/outputs/
+*.pt
+*.pth
+*.onnx
+*.engine
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.db
+*.sqlite3
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# Environment & OS
+.env
+.env.*
+.DS_Store
+Thumbs.db

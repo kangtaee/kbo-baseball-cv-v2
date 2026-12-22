@@ -1,0 +1,23 @@
+# Canonical 7-class KBO baseball role taxonomy (matches v1 data.yaml order)
+nc: 7
+names:
+  - judge
+  - batter
+  - catcher
+  - pitcher
+  - infielder
+  - outfielder
+  - runner
+
+evaluation:
+  iou_pos: 0.50
+  iou_bg: 0.10
+  conf_threshold: 0.25
+
+# Normalized [x1, y1, x2, y2] regions where KBO broadcasts frequently render
+# static overlays (player profile cards, scorebugs, bottom tickers).
+broadcast_ui_zones:
+  left_player_card: [0.00, 0.20, 0.18, 0.85]
+  top_left_scorebug: [0.00, 0.00, 0.40, 0.16]
+  bottom_left_scorebug: [0.00, 0.72, 0.24, 0.99]
+  bottom_ticker: [0.00, 0.90, 1.00, 1.00]
