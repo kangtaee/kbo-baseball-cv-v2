@@ -1,0 +1,38 @@
+name: Feature / Improvement
+description: Propose a new feature, ablation experiment, or refactor.
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Files, modules, or notebooks expected to change.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      description: Objective checks that must pass before merging.
+      value: |
+        - [ ] Unit/integration tests added (TDD)
+        - [ ] `ruff check src tests` passes
+        - [ ] `pytest --cov=kbo_cv --cov-fail-under=80` passes
+        - [ ] Bot review comments resolved
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification Plan
+      description: Local CPU commands and/or Colab T4 notebook steps.
+    validations:
+      required: false
