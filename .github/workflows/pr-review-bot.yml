@@ -21,14 +21,16 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: uv pip install --system -e ".[dev,app]"
+        run: |
+          uv venv --python 3.11
+          uv pip install -e ".[dev,app]"
 
       - name: Run Ruff lint
         id: lint
         continue-on-error: true
         run: |
-          set -o pipefail
-          ruff check src tests > /tmp/ruff.log 2>&1
+          set +e
+          .venv/bin/ruff check src tests > /tmp/ruff.log 2>&1
           status=$?
           echo "exit_code=$status" >> "$GITHUB_OUTPUT"
           cat /tmp/ruff.log
@@ -38,8 +40,8 @@ jobs:
         id: tests
         continue-on-error: true
         run: |
-          set -o pipefail
-          pytest -v --cov=kbo_cv --cov-report=term-missing --cov-fail-under=80 > /tmp/pytest.log 2>&1
+          set +e
+          .venv/bin/pytest -v --cov=kbo_cv --cov-report=term-missing --cov-fail-under=80 > /tmp/pytest.log 2>&1
           status=$?
           echo "exit_code=$status" >> "$GITHUB_OUTPUT"
           tail -n 60 /tmp/pytest.log
@@ -49,7 +51,8 @@ jobs:
         id: security
         continue-on-error: true
         run: |
-          python - <<'PY' > /tmp/security.log 2>&1
+          set +e
+          .venv/bin/python - <<'PY' > /tmp/security.log 2>&1
           import re
           import sys
           from pathlib import Path
