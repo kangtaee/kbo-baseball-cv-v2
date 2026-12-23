@@ -189,6 +189,7 @@ def run_training(
         "amp": config.amp,
         "project": config.project,
         "name": config.name,
+        "exist_ok": True,
         "resume": config.resume,
     }
     results = model.train(**train_kwargs)
