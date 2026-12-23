@@ -5,7 +5,7 @@
 Every future change in this repository MUST follow this workflow:
 
 1. Do **not** push directly to `main`.
-2. Open a GitHub Issue first (`gh issue create`) using the templates under `.github/ISSUE_TEMPLATE/`.
+2. Open a GitHub Issue first — either via the YAML issue-form chooser on GitHub (`.github/ISSUE_TEMPLATE/`) or via `gh issue create --body-file` using the equivalent sections (Goal, Scope, Acceptance Criteria, Verification Plan).
 3. Branch from `main`: `feat/<slug>`, `fix/<slug>`, `chore/<slug>`, `docs/<slug>`, or `refactor/<slug>`.
 4. Verify locally before pushing:
    - `ruff check src tests`
