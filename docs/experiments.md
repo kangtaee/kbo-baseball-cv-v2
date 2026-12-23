@@ -57,11 +57,47 @@ Executed locally via:
 | Flagged `dHash<=8` cross-split pairs | **54** | **0** | **-100%** |
 | Leaked unique frames | **59 (17.5%)** | **0 (0.0%)** | **-17.5%p** |
 
+## v1 Baseline TIDE Evaluation (`Exp-0`, Measured on Colab)
+
+Evaluated via `notebooks/01_phase0_audit_and_baseline.ipynb` using Drive `runs/style/weights/best.pt` (`conf_threshold=0.25`, `iou_pos=0.50`, `iou_bg=0.10`).
+
+### Validation Split (`val`, 68 images, 209 GT boxes)
+
+| Class | GT | Prec | Rec | F1 | AP@50 | TP | ClsErr | LocErr | BothErr | DupErr | BgFP (UI) | FN |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `judge` | 44 | 0.954 | 0.932 | 0.943 | 0.944 | 41 | 0 | 1 | 0 | 0 | 1 (0) | 3 |
+| `batter` | 22 | 0.680 | 0.773 | 0.723 | 0.783 | 17 | 4 | 1 | 0 | 0 | 3 (3) | 5 |
+| `catcher` | 26 | 0.864 | 0.731 | 0.792 | 0.788 | 19 | 1 | 0 | 1 | 0 | 1 (1) | 7 |
+| `pitcher` | 27 | 0.926 | 0.926 | 0.926 | 0.913 | 25 | 2 | 0 | 0 | 0 | 0 (0) | 2 |
+| `infielder` | 42 | 0.750 | 0.786 | 0.767 | 0.783 | 33 | 8 | 1 | 1 | 0 | 1 (0) | 9 |
+| `outfielder` | 21 | 0.947 | 0.857 | 0.900 | 0.890 | 18 | 0 | 1 | 0 | 0 | 0 (0) | 3 |
+| `runner` | 27 | **0.500** | 0.704 | 0.585 | 0.600 | 19 | **12** | 1 | 2 | 0 | 4 (2) | 8 |
+| **ALL / MEAN** | 209 | 0.803 | 0.815 | - | **0.815** | 172 | **27** | 5 | 4 | 0 | **10 (6)** | 37 |
+
+### Test Split (`test`, 34 images, 98 GT boxes)
+
+| Class | GT | Prec | Rec | F1 | AP@50 | TP | ClsErr | LocErr | BothErr | DupErr | BgFP (UI) | FN |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `judge` | 18 | 0.895 | 0.944 | 0.919 | 0.923 | 17 | 1 | 1 | 0 | 0 | 0 (0) | 1 |
+| `batter` | 13 | 0.800 | 0.923 | 0.857 | 0.888 | 12 | 2 | 0 | 0 | 0 | 1 (1) | 1 |
+| `catcher` | 12 | 1.000 | 0.833 | 0.909 | 0.833 | 10 | 0 | 0 | 0 | 0 | 0 (0) | 2 |
+| `pitcher` | 19 | 1.000 | 0.895 | 0.944 | 0.895 | 17 | 0 | 0 | 0 | 0 | 0 (0) | 2 |
+| `infielder` | 13 | **0.588** | 0.769 | 0.667 | 0.695 | 10 | **5** | 0 | 0 | 0 | 2 (2) | 3 |
+| `outfielder` | 12 | 0.636 | 0.583 | 0.609 | **0.516** | 7 | 1 | 1 | 0 | 0 | 2 (2) | 5 |
+| `runner` | 11 | **0.615** | 0.727 | 0.667 | 0.642 | 8 | **5** | 0 | 0 | 0 | 0 (0) | 3 |
+| **ALL / MEAN** | 98 | 0.791 | 0.811 | - | **0.770** | 81 | **14** | 2 | 0 | 0 | **5 (5)** | 17 |
+
+### Key Diagnostic Takeaways from `Exp-0`
+- **Class confusion dominates localization error**: `val` has **27 `ClsErr` vs 5 `LocErr` (5.4x)**; `test` has **14 `ClsErr` vs 2 `LocErr` (7.0x)**, concentrated on `runner` (`val` Prec **0.500**) and `infielder` (`test` Prec **0.588**). Directly motivates `role_refiner.py` (dynamic team-uniform anchors).
+- **Broadcast UI zones drive background FPs**: **6/10 (60%)** of `val` BgFPs and **5/5 (100%)** of `test` BgFPs lie inside `DEFAULT_UI_ZONES`! Directly motivates `BroadcastUIMaskTransform` + UI-zone suppression.
+- **Small/distant outfielder drop on `test`**: `outfielder` AP@50 drops from `0.890` (`val`) to `0.516` (`test`).
+
 ## Controlled Ablation Table (Exp-0 to Exp-4)
 
 | Exp | Change (Single Variable) | mAP@50 | Mean Prec | Mean Rec | `runner` Prec | ClsErr | LocErr | DupErr | BgFP (UI) | Missed FN |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Exp-0** | v1 Baseline (`YOLOv8m`, random split) | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+| **Exp-0** | v1 Baseline (`YOLOv8m`, random split, `val`) | **0.815** | 0.803 | 0.815 | **0.500** | **27** | 5 | 0 | **10 (6)** | 37 |
+| **Exp-0** | v1 Baseline (`YOLOv8m`, random split, `test`) | **0.770** | 0.791 | 0.811 | **0.615** | **14** | 2 | 0 | **5 (5)** | 17 |
 | **Exp-1** | Group-Split + Active Learning dataset | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
 | **Exp-2** | + Synthetic netting & motion blur aug | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
 | **Exp-3** | + Broadcast UI masking & hard negatives | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
