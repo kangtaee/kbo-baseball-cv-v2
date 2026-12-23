@@ -56,8 +56,29 @@ uv pip install --python .venv/Scripts/python.exe -e ".[dev,app]"
 1. **Local CPU**: develop modules, run `pytest` & `ruff`, inspect datasets, run the FastAPI + Canvas UI (works gracefully in `demo_no_weights` mode or with exported ONNX CPU weights).
 2. **Google Colab T4 GPU**: run `notebooks/01..03` to evaluate v1 `best.pt`, train `exp1..exp5`, benchmark `ONNX`/`TensorRT FP16`, and run `YOLO11-Pose` pitch release-point analysis.
 
-## Key Verified Local Findings (v1 → v2 Phase 1 Cleanup)
+## Key Verified Results (Local + Google Colab Tesla T4)
 
-See [docs/experiments.md](docs/experiments.md) for full tables.
-- v1 dataset (`337` images, `1,130` boxes) had **1 invalid `class_id=8` box** (`train/209.txt:2`), stripped timestamps with cross-split filename collisions, and **54 cross-split `dHash<=8` near-duplicate pairs (59 leaked frames, 17.5%)**.
-- Running `clean_labels --pool-dataset` + `group_split --hamming-threshold 8` eliminates both defects cleanly (**0 invalid labels**, **0 cross-split leaked frames**).
+Full tables and honest failure analysis in [docs/experiments.md](docs/experiments.md).
+
+### 1. Data Hygiene & Leakage Elimination (`v1 → v2`)
+- v1 dataset (`337` images, `1,130` boxes) had **1 invalid `class_id=8` box** (`train/209.txt:2`), cross-split filename collisions (`68`), and **54 cross-split `dHash<=8` near-duplicate pairs (59 leaked frames, 17.5%)**.
+- `clean_labels --pool-dataset` + `group_split --hamming-threshold 8` reduced both to **0 invalid labels** and **0 leaked frames (0.0%)** (`train=234 / val=54 / test=49`, `264` atomic groups).
+
+### 2. Controlled Ablation (`DS_V2/test`, 49 imgs, 141 GT, `0.0%` leakage)
+
+| Experiment | Change | **mAP@50** | Mean Prec | Mean Rec | ClsErr | BgFP (UI) | FN |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `exp1_yolov8m_clean` | YOLOv8m, clean Group Split | 0.7694 | 0.7426 | 0.8200 | 26 | 12 (2) | 25 |
+| `exp2_yolov8m_netting` | + synthetic netting & motion blur | **0.8113** | 0.7718 | 0.8059 | 26 | **7 (0)** | 27 |
+| `exp3_yolov8m_ui_mask` | + broadcast UI mask aug | 0.7940 | **0.8040** | 0.8126 | **24** | **7 (0)** | 25 |
+| `exp4_yolo11m` | YOLO11m (20.0M params) | 0.7391 | 0.7461 | 0.7805 | 31 | **4 (0)** | 30 |
+| **`exp5_rtdetr_l`** | **RT-DETR-L (NMS-free Transformer)** | **0.8499** | 0.7157 | **0.8870** | 31 | 13 (6) | **17** |
+
+### 3. Tesla T4 Inference Optimization (`exp3_yolov8m_ui_mask`, `640×640`, batch=1)
+
+| Runtime / Precision | Device | Mean (ms) | P95 (ms) | **FPS** |
+| :--- | :--- | ---: | ---: | ---: |
+| PyTorch FP32 | Tesla T4 | 24.79 | 25.29 | 40.3 |
+| ONNX Runtime FP32 | GPU (CUDA) | 25.35 | 25.77 | 39.5 |
+| ONNX Runtime FP32 | CPU | 939.32 | 1359.59 | 1.1 |
+| **TensorRT FP16** | **Tesla T4** | **8.38** | **11.68** | **119.4 (2.96×)** |

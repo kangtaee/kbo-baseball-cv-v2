@@ -1,8 +1,10 @@
 # Experiment Log
 
-All experiments are evaluated on the **same frozen, leakage-free Gold Test Set** using `python -m kbo_cv.models.evaluate`.
+All **v2** experiments (`Exp-1` to `Exp-5` and `role_refiner` post-processing) are trained and evaluated on the **exact same frozen, leakage-free Group Split dataset (`DS_V2`)** using `python -m kbo_cv.models.evaluate` (`conf_threshold=0.25`, `iou_pos=0.50`, `iou_bg=0.10`).
 
-## v1 Dataset Summary (Measured Locally)
+---
+
+## 1. v1 Dataset Summary & Quality Audit (Measured Locally)
 
 Source: extracted v1 YOLO dataset (`337` images, `1,130` labeled bounding boxes; `train`: 235, `val`: 68, `test`: 34).
 
@@ -19,96 +21,88 @@ Source: extracted v1 YOLO dataset (`337` images, `1,130` labeled bounding boxes;
 | **Total** | | **823** | **209** | **98** | **1,130** |
 
 ### Key Data Quality Findings (v1)
-- **Out-of-range class label**: 1 bounding box in `labels/train/` uses invalid `class_id = 8` (outside `nc=7`, valid IDs `0..6`).
-- **Timestamp stripping & basename collisions**: Split images were renamed to sequential `1.png..N.png` per split (`with_timestamp=0`), producing `68` overlapping filenames between `train` & `val` and `34` between `train` & `test` / `val` & `test`.
+- **Out-of-range class label**: 1 bounding box in `labels/train/209.txt:2` uses invalid `class_id = 8` (outside `nc=7`, valid IDs `0..6`).
+- **Timestamp stripping & basename collisions**: Split images were renamed to sequential `1.png..N.png` per split (`with_timestamp=0`), causing `68` overlapping filenames between `train` & `val` and `34` between `train` & `test` / `val` & `test`.
 
-## v1 Data Leakage Audit (Measured Locally)
+## 2. Phase 1 Cleanup & Leakage-Free Re-Split Proof (v1 → v2)
 
-Executed via `python -m kbo_cv.data.leakage_audit --dataset-dir dataset --time-threshold 5.0 --hamming-threshold 8 --out outputs/leakage_report_v1.json`.
-
-| Split Counts | Cross Pairs Checked | Flagged Pairs | Timestamp Leaks (<=5s) | dHash Leaks (<=8) | Leaked Unique Frames |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| `train=235, val=68, test=34` | 26,282 | **54** | 0 *(timestamps stripped)* | **54** | **59 (17.5%)** |
-
-Top worst cross-split near-duplicate pairs (among top 50: `train↔val`: 28, `test↔train`: 18, `test↔val`: 4):
-- `test/6.png` ↔ `val/6.png` (dHash distance = **2**)
-- `train/182.png` ↔ `val/52.png` (dHash distance = **2**)
-- `train/73.png` ↔ `val/17.png` (dHash distance = **2**)
-- `test/17.png` ↔ `train/86.png` (dHash distance = **3**)
-- `test/5.png` ↔ `train/13.png` (dHash distance = **3**)
-- `train/101.png` ↔ `val/22.png` (dHash distance = **3**)
-- `train/182.png` ↔ `val/51.png` (dHash distance = **3**)
-- `train/74.png` ↔ `val/17.png` (dHash distance = **3**)
-
-## Phase 1 Cleanup & Leakage-Free Re-Split Proof (Measured Locally)
-
-Executed locally via:
-1. `python -m kbo_cv.data.clean_labels --pool-dataset dataset ...`
-2. `python -m kbo_cv.data.group_split --hamming-threshold 8 ...`
-3. `python -m kbo_cv.data.leakage_audit --dataset-dir outputs/dataset_v2_clean --hamming-threshold 8`
-
-| Metric | v1 Raw Dataset | v2 Cleaned Group Split | Delta |
+| Metric | v1 Raw Dataset | v2 Cleaned Group Split (`DS_V2`) | Delta |
 | :--- | ---: | ---: | ---: |
 | Total images | 337 | 337 | 0 |
-| Split counts (`train / val / test`) | `235 / 68 / 34` | `234 / 54 / 49` | 264 atomic groups |
+| Split counts (`train / val / test`) | `235 / 68 / 34` | `234 / 54 / 49` | `264` atomic groups |
 | Total labeled boxes | 1,130 | 1,129 | -1 (`class_id=8` removed) |
 | Invalid class IDs (`>= 7`) | **1** (`train/209.txt:2`) | **0** | **-100%** |
 | Cross-split basename collisions | `68` (`train∩val`) | **0** (split-prefixed) | **-100%** |
 | Flagged `dHash<=8` cross-split pairs | **54** | **0** | **-100%** |
 | Leaked unique frames | **59 (17.5%)** | **0 (0.0%)** | **-17.5%p** |
 
-## v1 Baseline TIDE Evaluation (`Exp-0`, Measured on Colab)
+Top worst v1 cross-split near-duplicate pairs (among top 50: `train↔val`: 28, `test↔train`: 18, `test↔val`: 4):
+- `test/6.png` ↔ `val/6.png` (dHash distance = **2**)
+- `train/182.png` ↔ `val/52.png` (dHash distance = **2**)
+- `train/73.png` ↔ `val/17.png` (dHash distance = **2**)
 
-Evaluated via `notebooks/01_phase0_audit_and_baseline.ipynb` using Drive `runs/style/weights/best.pt` (`conf_threshold=0.25`, `iou_pos=0.50`, `iou_bg=0.10`).
+---
 
-### Validation Split (`val`, 68 images, 209 GT boxes)
+## 3. v1 Baseline TIDE Evaluation (`Exp-0`, Measured on Colab)
 
-| Class | GT | Prec | Rec | F1 | AP@50 | TP | ClsErr | LocErr | BothErr | DupErr | BgFP (UI) | FN |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `judge` | 44 | 0.954 | 0.932 | 0.943 | 0.944 | 41 | 0 | 1 | 0 | 0 | 1 (0) | 3 |
-| `batter` | 22 | 0.680 | 0.773 | 0.723 | 0.783 | 17 | 4 | 1 | 0 | 0 | 3 (3) | 5 |
-| `catcher` | 26 | 0.864 | 0.731 | 0.792 | 0.788 | 19 | 1 | 0 | 1 | 0 | 1 (1) | 7 |
-| `pitcher` | 27 | 0.926 | 0.926 | 0.926 | 0.913 | 25 | 2 | 0 | 0 | 0 | 0 (0) | 2 |
-| `infielder` | 42 | 0.750 | 0.786 | 0.767 | 0.783 | 33 | 8 | 1 | 1 | 0 | 1 (0) | 9 |
-| `outfielder` | 21 | 0.947 | 0.857 | 0.900 | 0.890 | 18 | 0 | 1 | 0 | 0 | 0 (0) | 3 |
-| `runner` | 27 | **0.500** | 0.704 | 0.585 | 0.600 | 19 | **12** | 1 | 2 | 0 | 4 (2) | 8 |
-| **ALL / MEAN** | 209 | 0.803 | 0.815 | - | **0.815** | 172 | **27** | 5 | 4 | 0 | **10 (6)** | 37 |
+Evaluated via `notebooks/01_phase0_audit_and_baseline.ipynb` using Drive `runs/style/weights/best.pt` on its **original** v1 splits (`val`: 68 imgs / 209 GT, `test`: 34 imgs / 98 GT).
 
-### Test Split (`test`, 34 images, 98 GT boxes)
+| Split | GT | mAP@50 | Mean Prec | Mean Rec | `runner` Prec | ClsErr | LocErr | BothErr | DupErr | BgFP (UI) | FN |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| v1 `val` | 209 | **0.815** | 0.803 | 0.815 | **0.500** | **27** | 5 | 4 | 0 | **10 (6)** | 37 |
+| v1 `test` | 98 | **0.770** | 0.791 | 0.811 | **0.615** | **14** | 2 | 0 | 0 | **5 (5)** | 17 |
 
-| Class | GT | Prec | Rec | F1 | AP@50 | TP | ClsErr | LocErr | BothErr | DupErr | BgFP (UI) | FN |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `judge` | 18 | 0.895 | 0.944 | 0.919 | 0.923 | 17 | 1 | 1 | 0 | 0 | 0 (0) | 1 |
-| `batter` | 13 | 0.800 | 0.923 | 0.857 | 0.888 | 12 | 2 | 0 | 0 | 0 | 1 (1) | 1 |
-| `catcher` | 12 | 1.000 | 0.833 | 0.909 | 0.833 | 10 | 0 | 0 | 0 | 0 | 0 (0) | 2 |
-| `pitcher` | 19 | 1.000 | 0.895 | 0.944 | 0.895 | 17 | 0 | 0 | 0 | 0 | 0 (0) | 2 |
-| `infielder` | 13 | **0.588** | 0.769 | 0.667 | 0.695 | 10 | **5** | 0 | 0 | 0 | 2 (2) | 3 |
-| `outfielder` | 12 | 0.636 | 0.583 | 0.609 | **0.516** | 7 | 1 | 1 | 0 | 0 | 2 (2) | 5 |
-| `runner` | 11 | **0.615** | 0.727 | 0.667 | 0.642 | 8 | **5** | 0 | 0 | 0 | 0 (0) | 3 |
-| **ALL / MEAN** | 98 | 0.791 | 0.811 | - | **0.770** | 81 | **14** | 2 | 0 | 0 | **5 (5)** | 17 |
+- **Class confusion dominates localization error**: `val` has **27 `ClsErr` vs 5 `LocErr` (5.4×)**; `test` has **14 `ClsErr` vs 2 `LocErr` (7.0×)**.
+- **Broadcast UI zones drive background FPs**: **6/10 (60%)** of `val` BgFPs and **5/5 (100%)** of `test` BgFPs lie inside `DEFAULT_UI_ZONES`.
+- *(Note on `Exp-0` on `DS_V2/test`)*: Running v1 `best.pt` directly on `DS_V2/test` yields an artificially inflated `mAP@50 = 0.955` solely because `DS_V2` re-pooled the original v1 dataset, meaning most `DS_V2/test` frames had already been memorized inside v1's `train` split. Therefore **`Exp-0` is NOT compared directly against `Exp-1..5` on `DS_V2/test`**.
 
-### Key Diagnostic Takeaways from `Exp-0`
-- **Class confusion dominates localization error**: `val` has **27 `ClsErr` vs 5 `LocErr` (5.4x)**; `test` has **14 `ClsErr` vs 2 `LocErr` (7.0x)**, concentrated on `runner` (`val` Prec **0.500**) and `infielder` (`test` Prec **0.588**). Directly motivates `role_refiner.py` (dynamic team-uniform anchors).
-- **Broadcast UI zones drive background FPs**: **6/10 (60%)** of `val` BgFPs and **5/5 (100%)** of `test` BgFPs lie inside `DEFAULT_UI_ZONES`! Directly motivates `BroadcastUIMaskTransform` + UI-zone suppression.
-- **Small/distant outfielder drop on `test`**: `outfielder` AP@50 drops from `0.890` (`val`) to `0.516` (`test`).
+---
 
-## Controlled Ablation Table (Exp-0 to Exp-4)
+## 4. Controlled Ablation Results (`Exp-1` to `Exp-5`, Measured on Colab Tesla T4)
 
-| Exp | Change (Single Variable) | mAP@50 | Mean Prec | Mean Rec | `runner` Prec | ClsErr | LocErr | DupErr | BgFP (UI) | Missed FN |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Exp-0** | v1 Baseline (`YOLOv8m`, random split, `val`) | **0.815** | 0.803 | 0.815 | **0.500** | **27** | 5 | 0 | **10 (6)** | 37 |
-| **Exp-0** | v1 Baseline (`YOLOv8m`, random split, `test`) | **0.770** | 0.791 | 0.811 | **0.615** | **14** | 2 | 0 | **5 (5)** | 17 |
-| **Exp-1** | Group-Split + Active Learning dataset | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
-| **Exp-2** | + Synthetic netting & motion blur aug | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
-| **Exp-3** | + Broadcast UI masking & hard negatives | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
-| **Exp-4** | + Dynamic uniform-anchor `role_refiner` | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+All 5 models trained for `50` epochs at `imgsz=640`, `seed=42`, `amp=True` on `DS_V2` (`train=234` orig, `0.0%` cross-split leakage).
 
-## Model Architecture & Export Benchmark
+### 4.1 Validation Set (`DS_V2/val`, 54 images, 209 GT — Ultralytics `val`)
 
-| Model | Runtime / Precision | Device | Latency (ms) | FPS | mAP@50 | Notes |
-| :--- | :--- | :--- | ---: | ---: | ---: | :--- |
-| YOLOv8m | PyTorch FP32 | Colab T4 | TBD | TBD | TBD | v1 architecture |
-| YOLO11m | PyTorch FP32 | Colab T4 | TBD | TBD | TBD | |
-| RT-DETR-L | PyTorch FP32 | Colab T4 | TBD | TBD | TBD | NMS-free |
-| Best Model | ONNX Runtime FP32 | Local CPU | TBD | TBD | TBD | Local demo target |
-| Best Model | TensorRT FP16 | Colab T4 | TBD | TBD | TBD | GPU deployment target |
+| Exp | Model / Single Change | Train Imgs | Prec | Rec | **mAP@50** | **mAP@50-95** | `runner` AP@50 |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `exp1_yolov8m_clean` | YOLOv8m, clean Group Split | 234 | 0.844 | 0.808 | **0.857** | 0.530 | 0.582 |
+| `exp2_yolov8m_netting` | + synthetic netting (`0.35`) & motion blur (`0.25`) | 352 | **0.895** | 0.808 | **0.874** (+0.017) | 0.524 | 0.573 |
+| `exp3_yolov8m_ui_mask` | + broadcast UI mask aug (`0.30`) | 382 | 0.880 | **0.836** | **0.881** (+0.024) | 0.528 | **0.675** (+0.093) |
+| `exp4_yolo11m` | YOLO11m (20.0M params, 67.8 GFLOPs) | 382 | 0.795 | 0.817 | 0.832 | 0.514 | 0.508 |
+| **`exp5_rtdetr_l`** | **RT-DETR-L (32.0M params, NMS-free, batch=8)** | 382 | 0.861 | **0.866** | **0.889** (+0.032) | **0.560** (+0.030) | 0.613 |
+
+### 4.2 Held-Out Test Set (`DS_V2/test`, 49 images, 141 GT — TIDE Evaluator)
+
+| Exp | **mAP@50** | Mean Prec | Mean Rec | `runner` Prec | ClsErr | LocErr | BothErr | DupErr | BgFP (UI) | FN |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `exp1_yolov8m_clean` | 0.7694 | 0.7426 | 0.8200 | **0.6667** | 26 | 2 | 3 | 0 | 12 (2) | 25 |
+| `exp2_yolov8m_netting` | **0.8113** | 0.7718 | 0.8059 | 0.5238 | 26 | 3 | 0 | 0 | **7 (0)** | 27 |
+| `exp3_yolov8m_ui_mask` | 0.7940 | **0.8040** | 0.8126 | 0.6000 | **24** | **1** | 2 | 0 | **7 (0)** | 25 |
+| `exp3_yolov8m_ui_mask + refiner` | 0.7285 | 0.7923 | 0.7411 | 0.5789 | 23 | 1 | 2 | 0 | 7 (0) | 38 |
+| `exp4_yolo11m` | 0.7391 | 0.7461 | 0.7805 | 0.4706 | 31 | 2 | 4 | 0 | **4 (0)** | 30 |
+| `exp4_yolo11m + refiner` | 0.6862 | 0.7561 | 0.7229 | 0.5333 | 28 | 1 | 4 | 0 | 4 (0) | 41 |
+| **`exp5_rtdetr_l`** | **0.8499** | 0.7157 | **0.8870** | 0.4333 | 31 | 6 | 0 | 3 | 13 (6) | **17** |
+| `exp5_rtdetr_l + refiner` | 0.7927 | 0.7247 | 0.8201 | 0.4444 | 30 | 6 | 0 | 3 | **7 (0)** | 29 |
+
+### 4.3 Key Scientific Takeaways (Including Honest Negative Results)
+1. **Domain augmentation delivers measurable generalization gains**: On `DS_V2/test`, synthetic netting + motion blur (`exp2`) raised `mAP@50` by **+0.042** (`0.769 → 0.811`) and dropped UI `BgFP` from `2 → 0`; adding UI-mask aug (`exp3`) pushed Mean Precision to **0.804** (`+0.061` vs `exp1`) with `LocErr=1` and `UI BgFP=0`.
+2. **NMS-free Transformer (`exp5_rtdetr_l`) wins accuracy by a wide margin**: `+0.081` `mAP@50` over `exp1` (`0.769 → 0.850`), `Recall=0.887`, `outfielder` AP@50=`0.893`, cutting missed FN from `25 → 17`. Trade-off: `43.0 ms` vs `24.8 ms` PyTorch latency.
+3. **Why global `role_refiner --suppress-ui-zones` underperformed (negative result)**:
+   - `flipped_roles = 0` on all 3 runs because `refine_yolo_prediction_dir` pooled **mixed KBO games** (different team uniforms!) into a single global defense/offense color anchor, collapsing distinct jerseys toward neutral gray. **Next fix**: scope anchors *per-game/per-clip* rather than globally.
+   - **Hard post-hoc UI ROI suppression hurt recall** (`judge` FN `4 → 10`, `infielder` FN `5 → 9`, `exp3` `mAP@50` `0.794 → 0.729`) because real players occasionally stand inside the lower-left/left broadcast zones during zoomed shots. **Key lesson**: UI-zone *training augmentation* (`exp3`: `0` UI BgFPs with full recall) strictly dominates hard post-hoc box deletion.
+
+---
+
+## 5. Model Architecture & Inference Optimization Benchmark (Measured on Colab Tesla T4)
+
+Settings: `imgsz=640`, `batch=1`, warm-up `15` runs + `60` timed runs (`5`/`20` for CPU ONNX). Backed up at Drive `v2_phase34_outputs/bench_t4_summary.json` and `exp3_yolov8m_ui_mask.onnx`.
+
+| Model | Runtime | Precision | Device | Batch | Mean (ms) | P50 (ms) | P95 (ms) | **FPS** | `DS_V2/test` mAP@50 |
+| :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `exp3_yolov8m_ui_mask` | PyTorch | FP32 | Tesla T4 | 1 | 24.79 | 24.80 | 25.29 | 40.3 | 0.7940 |
+| `exp4_yolo11m` | PyTorch | FP32 | Tesla T4 | 1 | 25.71 | 25.69 | 26.10 | 38.9 | 0.7391 |
+| `exp5_rtdetr_l` | PyTorch | FP32 | Tesla T4 | 1 | 43.03 | 42.64 | 46.38 | 23.2 | **0.8499** |
+| `exp3_yolov8m_ui_mask` | ONNX Runtime | FP32 | GPU (CUDA) | 1 | 25.35 | 25.30 | 25.77 | 39.5 | — |
+| `exp3_yolov8m_ui_mask` | ONNX Runtime | FP32 | CPU | 1 | 939.32 | 790.08 | 1359.59 | 1.1 | — |
+| **`exp3_yolov8m_ui_mask`** | **TensorRT** | **FP16** | **Tesla T4** | **1** | **8.38** | **8.00** | **11.68** | **119.4** | *(2.96× vs PyTorch FP32)* |

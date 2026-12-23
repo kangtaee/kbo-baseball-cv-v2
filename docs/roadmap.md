@@ -24,7 +24,8 @@
   - [x] `pitch_analysis/`: pitch-view segmenter, scale-invariant 2D pose release detector, release-aligned Ghost Overlay & safe H.264 `ffmpeg` transcoder
   - [x] `app/`: FastAPI factory, SQLite repository (parameterized queries), upload validation, ThreadPool async video jobs + SSE progress, Canvas dynamic overlay & v1-vs-v2 compare UI (XSS-safe DOM)
   - [x] `Dockerfile` (non-root + `ffmpeg`) & `.github/workflows/ci.yml` (`ruff` + `pytest --cov-fail-under=80`)
-- [ ] **Target GPU Execution (Google Colab T4)**
-  - [ ] Run `01_phase0_audit_and_baseline.ipynb` with Drive `best.pt` to record Exp-0 metrics
-  - [ ] Run `02_train_and_ablation.ipynb` to record Exp-1..Exp-5 metrics
-  - [ ] Run `03_bench_and_pitch_pose.ipynb` to record ONNX/TensorRT FP16 latencies & pose demo clips
+- [x] **Target GPU Execution (Google Colab T4)**
+  - [x] Run `01_phase0_audit_and_baseline.ipynb` with Drive `best.pt` to record Exp-0 metrics
+  - [x] Run `02_train_and_ablation.ipynb` to record Exp-1..Exp-5 + `role_refiner` metrics & sync all 5 `best.pt` to Drive
+  - [x] Run Phase 3 benchmark on Tesla T4 (`PyTorch FP32`, `ONNX CUDA/CPU`, `TensorRT FP16`: **8.38 ms / 119.4 FPS**)
+  - [ ] Optional: supply two raw pitch video clips in `03_bench_and_pitch_pose.ipynb` to export sample Ghost Overlay MP4
