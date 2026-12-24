@@ -1,0 +1,184 @@
+name: PR Review Bot
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  automated-review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11 with uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: uv pip install -e ".[dev,app]"
+
+      - name: Run Ruff lint
+        id: lint
+        continue-on-error: true
+        run: |
+          set +e
+          .venv/bin/ruff check src tests > /tmp/ruff.log 2>&1
+          status=$?
+          echo "exit_code=$status" >> "$GITHUB_OUTPUT"
+          cat /tmp/ruff.log
+          exit $status
+
+      - name: Run pytest with coverage
+        id: tests
+        continue-on-error: true
+        run: |
+          set +e
+          .venv/bin/pytest -v --cov=kbo_cv --cov-report=term-missing --cov-fail-under=80 > /tmp/pytest.log 2>&1
+          status=$?
+          echo "exit_code=$status" >> "$GITHUB_OUTPUT"
+          tail -n 60 /tmp/pytest.log
+          exit $status
+
+      - name: Run static security scan
+        id: security
+        continue-on-error: true
+        run: |
+          set +e
+          .venv/bin/python - <<'PY' > /tmp/security.log 2>&1
+          import re
+          import sys
+          from pathlib import Path
+
+          patterns = [
+              ("shell=True", re.compile(r"shell\s*=\s*True")),
+              ("innerHTML/outerHTML", re.compile(r"\b(innerHTML|outerHTML)\b")),
+              ("document.write", re.compile(r"document\.write\(")),
+              ("eval()", re.compile(r"\beval\(")),
+              ("hardcoded secret", re.compile(r"(sk-[A-Za-z0-9]{10,}|api_key\s*=\s*['\"][^'\"]+['\"])")),
+          ]
+          app_print_re = re.compile(r"\bprint\(")
+
+          findings = []
+          targets = list(Path("src").rglob("*.py")) + list(Path("templates").rglob("*.html"))
+          for path in sorted(targets):
+              text = path.read_text(encoding="utf-8", errors="replace")
+              for line_no, line in enumerate(text.splitlines(), start=1):
+                  for label, regex in patterns:
+                      if regex.search(line):
+                          findings.append(f"{path}:{line_no} [{label}] {line.strip()}")
+                  if path.as_posix().startswith("src/kbo_cv/app/") and app_print_re.search(line):
+                      findings.append(f"{path}:{line_no} [stray print()] {line.strip()}")
+
+          if findings:
+              print("\n".join(findings))
+              sys.exit(1)
+          print("No static security issues found.")
+          PY
+          status=$?
+          echo "exit_code=$status" >> "$GITHUB_OUTPUT"
+          cat /tmp/security.log
+          exit $status
+
+      - name: Post or update PR Review Bot comment
+        uses: actions/github-script@v7
+        if: always()
+        env:
+          LINT_CODE: ${{ steps.lint.outputs.exit_code }}
+          TEST_CODE: ${{ steps.tests.outputs.exit_code }}
+          SEC_CODE: ${{ steps.security.outputs.exit_code }}
+        with:
+          script: |
+            const fs = require("fs");
+            const marker = "<!-- kbo-cv-pr-review-bot -->";
+            const pr = context.payload.pull_request;
+            const body = pr.body || "";
+
+            const issueMatch = body.match(/\b(?:closes|fixes|resolves)\s+#(\d+)/i);
+            const hasLinkedIssue = Boolean(issueMatch);
+
+            const lintOk = process.env.LINT_CODE === "0";
+            const testOk = process.env.TEST_CODE === "0";
+            const secOk = process.env.SEC_CODE === "0";
+            const allOk = hasLinkedIssue && lintOk && testOk && secOk;
+
+            const readLog = (p) => {
+              try {
+                const text = fs.readFileSync(p, "utf8").trim();
+                return text.length > 3500 ? text.slice(-3500) : text;
+              } catch {
+                return "(log unavailable)";
+              }
+            };
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+
+            const badge = (ok, labelOk, labelFail) => (ok ? `PASS (${labelOk})` : `FAIL (${labelFail})`);
+            const lines = [
+              marker,
+              `## PR Review Bot — ${allOk ? "APPROVE_READY" : "CHANGES_REQUESTED"}`,
+              "",
+              "| Check | Status |",
+              "| :--- | :--- |",
+              `| Linked Issue | ${hasLinkedIssue ? `PASS (#${issueMatch[1]})` : "WARN (add `Closes #<issue>`)"} |`,
+              `| Ruff Lint | ${badge(lintOk, "0 errors", "errors found")} |`,
+              `| Pytest + Coverage (>=80%) | ${badge(testOk, "passed", "failed")} |`,
+              `| Static Security Scan | ${badge(secOk, "0 issues", "findings")} |`,
+              `| Changed Files | ${files.length} file(s) |`,
+              "",
+              "### Changed Files",
+              ...files.slice(0, 30).map((f) => `- \`${f.filename}\` (+${f.additions} / -${f.deletions})`),
+            ];
+            if (files.length > 30) {
+              lines.push(`- ... and ${files.length - 30} more file(s)`);
+            }
+
+            if (!lintOk) {
+              lines.push("", "<details><summary>Ruff Lint Log</summary>\n\n```text\n" + readLog("/tmp/ruff.log") + "\n```\n</details>");
+            }
+            if (!testOk) {
+              lines.push("", "<details><summary>Pytest / Coverage Log</summary>\n\n```text\n" + readLog("/tmp/pytest.log") + "\n```\n</details>");
+            }
+            if (!secOk) {
+              lines.push("", "<details><summary>Security Scan Findings</summary>\n\n```text\n" + readLog("/tmp/security.log") + "\n```\n</details>");
+            }
+
+            const commentBody = lines.join("\n");
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr.number,
+              per_page: 100,
+            });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body: commentBody,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number,
+                body: commentBody,
+              });
+            }
+
+      - name: Enforce required quality checks
+        if: steps.lint.outputs.exit_code != '0' || steps.tests.outputs.exit_code != '0' || steps.security.outputs.exit_code != '0'
+        run: |
+          echo "PR Review Bot detected failing checks. See the PR comment for details."
+          exit 1
