@@ -82,3 +82,13 @@ Full tables and honest failure analysis in [docs/experiments.md](docs/experiment
 | ONNX Runtime FP32 | GPU (CUDA) | 25.35 | 25.77 | 39.5 |
 | ONNX Runtime FP32 | CPU | 939.32 | 1359.59 | 1.1 |
 | **TensorRT FP16** | **Tesla T4** | **8.38** | **11.68** | **119.4 (2.96×)** |
+
+### 4. Real KBO Pitch Release Analysis & Ghost Overlay (Colab T4)
+
+End-to-end execution on KBO official footage (`@KBO1982`, [`p55O9v1xKRI`](https://www.youtube.com/watch?v=p55O9v1xKRI), `854×480`, `30 fps`, `220.4 s`, raw MP4 kept out of git on Google Drive):
+- **Pitch-View Segmentation**: `exp3_yolov8m_ui_mask` automatically detected **7** center-field broadcast pitch segments.
+- **Pitcher-Matched Pose & Same-Camera Pairing**: IoU pitcher matching (`select_pitcher_keypoints`) + `yolo11m-pose.pt` + minimum `background_mse` (`193.89`) paired `Seg 00` (`33.0–35.3 s`) and `Seg 01` (`56.2–59.1 s`).
+- **Release Metrics**: Clip A **`arm_slot = 48.66°`** (`rel=44`, `x=+0.82`, `y=+1.99`) vs Clip B **`arm_slot = 43.46°`** (`rel=43`, `x=+1.05`, `y=+2.05`), delta **`dArm = -5.20°`**.
+- **Output**: H.264 `+faststart` `pitch_ghost_overlay.mp4` (`26` aligned frames, `125,265 B` on Drive) and 3-panel comparison below:
+
+![Real KBO Pitch Release Comparison and Ghost Overlay](docs/assets/pitch_ghost_release_comparison.png)
