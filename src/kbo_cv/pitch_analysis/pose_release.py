@@ -88,8 +88,6 @@ def select_pitcher_keypoints(
     boxes = np.asarray(person_boxes_xyxy, dtype=np.float64)
     kpts = np.asarray(keypoints_xyc, dtype=np.float64)
 
-    if boxes.size == 0 and kpts.size == 0:
-        return None
     if boxes.ndim != 2 or boxes.shape[1] != 4:
         raise ValueError(f"Expected person_boxes_xyxy shape (N, 4), got {boxes.shape}")
     if kpts.ndim != 3 or kpts.shape[1:] != (17, 3):

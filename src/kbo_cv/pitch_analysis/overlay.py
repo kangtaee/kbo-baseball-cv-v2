@@ -93,6 +93,23 @@ def _load_font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
         return ImageFont.load_default()
 
 
+def _truncate_text(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.ImageFont | ImageFont.FreeTypeFont,
+    max_width: int,
+) -> str:
+    if draw.textlength(text, font=font) <= max_width:
+        return text
+    ellipsis = "..."
+    if draw.textlength(ellipsis, font=font) >= max_width:
+        return ""
+    trimmed = text
+    while trimmed and draw.textlength(trimmed + ellipsis, font=font) > max_width:
+        trimmed = trimmed[:-1]
+    return trimmed + ellipsis
+
+
 def render_release_comparison_image(
     frame_a: np.ndarray,
     release_a: ReleaseAnalysis,
@@ -105,8 +122,8 @@ def render_release_comparison_image(
 
     Pure NumPy/Pillow implementation; does not mutate any input arrays.
     """
-    if panel_width < 64:
-        raise ValueError(f"panel_width must be >= 64, got {panel_width}")
+    if panel_width < 240:
+        raise ValueError(f"panel_width must be >= 240, got {panel_width}")
 
     _validate_rgb_uint8(frame_a, "frame_a")
     _validate_rgb_uint8(frame_b, "frame_b")
@@ -119,7 +136,7 @@ def render_release_comparison_image(
     total_h = bar_h + panel_h
 
     canvas = Image.new("RGB", (total_w, total_h), color=(15, 23, 42))
-    draw = ImageDraw.Draw(canvas)
+    canvas_draw = ImageDraw.Draw(canvas)
     title_font = _load_font(15)
     sub_font = _load_font(12)
 
@@ -154,19 +171,26 @@ def render_release_comparison_image(
         ),
     ]
 
+    max_text_w = panel_width - 20
     for idx, (frame, title, subtitle, accent) in enumerate(panels):
         x0 = idx * (panel_width + divider_w)
         resized = Image.fromarray(frame, mode="RGB").resize(
             (panel_width, panel_h), resample=Image.Resampling.BILINEAR
         )
         canvas.paste(resized, (x0, bar_h))
-        draw.rectangle([x0, 0, x0 + panel_width - 1, bar_h - 1], fill=(15, 23, 42))
-        draw.rectangle([x0, bar_h - 3, x0 + panel_width - 1, bar_h - 1], fill=accent)
-        draw.text((x0 + 10, 6), title, fill=accent, font=title_font)
-        draw.text((x0 + 10, 25), subtitle, fill=(226, 232, 240), font=sub_font)
+
+        header = Image.new("RGB", (panel_width, bar_h), color=(15, 23, 42))
+        hdraw = ImageDraw.Draw(header)
+        hdraw.rectangle([0, bar_h - 3, panel_width - 1, bar_h - 1], fill=accent)
+        safe_title = _truncate_text(hdraw, title, title_font, max_text_w)
+        safe_sub = _truncate_text(hdraw, subtitle, sub_font, max_text_w)
+        hdraw.text((10, 6), safe_title, fill=accent, font=title_font)
+        hdraw.text((10, 25), safe_sub, fill=(226, 232, 240), font=sub_font)
+        canvas.paste(header, (x0, 0))
+
         if idx < 2:
             div_x = x0 + panel_width
-            draw.rectangle([div_x, 0, div_x + divider_w - 1, total_h - 1], fill=(51, 65, 85))
+            canvas_draw.rectangle([div_x, 0, div_x + divider_w - 1, total_h - 1], fill=(51, 65, 85))
 
     return np.asarray(canvas, dtype=np.uint8)
 

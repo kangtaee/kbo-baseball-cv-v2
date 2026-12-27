@@ -197,6 +197,14 @@ def test_select_pitcher_keypoints_matches_pitcher_box_and_is_immutable() -> None
         is None
     )
 
+    # Malformed zero-sized arrays must fail shape validation
+    with pytest.raises(ValueError, match="person_boxes_xyxy shape"):
+        select_pitcher_keypoints(
+            np.empty((1, 0), dtype=np.float64),
+            np.empty((2, 17, 0), dtype=np.float64),
+            pitcher_box_xyxy=(10.0, 10.0, 50.0, 50.0),
+        )
+
     with pytest.raises(ValueError, match="Mismatched counts"):
         select_pitcher_keypoints(
             person_boxes,
@@ -251,9 +259,9 @@ def test_render_release_comparison_image_layout_and_immutability() -> None:
     assert np.array_equal(frame_a, orig_a)
 
     with pytest.raises(ValueError, match="panel_width"):
-        render_release_comparison_image(frame_a, rel_a, frame_b, rel_b, blended, panel_width=32)
+        render_release_comparison_image(frame_a, rel_a, frame_b, rel_b, blended, panel_width=200)
 
     with pytest.raises(ValueError, match="RGB uint8"):
         render_release_comparison_image(
-            frame_a.astype(np.float32), rel_a, frame_b, rel_b, blended, panel_width=120
+            frame_a.astype(np.float32), rel_a, frame_b, rel_b, blended, panel_width=240
         )
