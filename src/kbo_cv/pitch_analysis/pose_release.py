@@ -203,10 +203,7 @@ def detect_release_frame(
     sh_key = f"{prefix}_shoulder"
     wr_key = f"{prefix}_wrist"
 
-    best_score = -1e9
-    best_idx = 0
-    best_speed = 0.0
-
+    candidates: list[tuple[NormalizedPose, float, float, float]] = []
     for i, pose in enumerate(poses):
         wx, wy = pose.points[wr_key]
         sx, sy = pose.points[sh_key]
@@ -219,15 +216,23 @@ def detect_release_frame(
             dt = max(1, pose.frame_index - poses[i - 1].frame_index) / fps
             speed = math.hypot(wx - prev_wx, wy - prev_wy) / dt
 
-        # Combined heuristic: high wrist speed + above-shoulder elevation + full arm extension
-        elevation_bonus = max(0.0, wy - sy)
-        score = speed + 2.5 * elevation_bonus + 1.5 * extension
+        elevation = wy - sy
+        candidates.append((pose, speed, extension, elevation))
+
+    # Gate to near/above-shoulder frames so fast follow-through cannot dominate release.
+    pool = [item for item in candidates if item[3] >= -0.10] or candidates
+
+    best_score = -1e9
+    rel_pose, best_speed = pool[0][0], pool[0][1]
+    for pose, speed, extension, elevation in pool:
+        speed_term = math.log1p(min(speed, 25.0))
+        elevation_bonus = max(0.0, elevation)
+        score = speed_term + 2.5 * elevation_bonus + 1.5 * extension
         if score > best_score:
             best_score = score
-            best_idx = i
+            rel_pose = pose
             best_speed = speed
 
-    rel_pose = poses[best_idx]
     wx, wy = rel_pose.points[wr_key]
     sx, sy = rel_pose.points[sh_key]
     arm_slot_deg = math.degrees(math.atan2(wy - sy, abs(wx - sx) + 1e-6))

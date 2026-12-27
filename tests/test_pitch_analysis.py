@@ -89,6 +89,38 @@ def test_detect_throwing_hand_and_release_frame() -> None:
     assert analysis.arm_slot_deg > 30.0
 
 
+def test_detect_release_frame_rejects_fast_follow_through() -> None:
+    wrist_path = [
+        (120.0, 130.0),
+        (135.0, 120.0),
+        (145.0, 92.0),
+        (152.0, 58.0),  # frame 3: true above-shoulder release
+        (125.0, 115.0),
+        (40.0, 195.0),  # frame 5: fast below-shoulder follow-through
+    ]
+    poses = []
+    for idx, r_xy in enumerate(wrist_path):
+        pose = normalize_keypoints(_make_pose_array(r_xy), frame_index=idx)
+        assert pose is not None
+        poses.append(pose)
+
+    analysis = detect_release_frame(poses, fps=30.0)
+    assert analysis.release_frame_index == 3
+    assert analysis.arm_slot_deg > 0.0
+    assert analysis.release_y > 1.0
+
+    # Submarine fallback: all wrists well below shoulder (-0.5 torso lengths)
+    sub_wrists = [(130.0, 160.0), (145.0, 155.0), (160.0, 150.0)]
+    sub_poses = []
+    for idx, r_xy in enumerate(sub_wrists):
+        pose = normalize_keypoints(_make_pose_array(r_xy), frame_index=idx)
+        assert pose is not None
+        sub_poses.append(pose)
+    sub_analysis = detect_release_frame(sub_poses, fps=30.0, throwing_hand="right")
+    assert sub_analysis.throwing_hand == "right"
+    assert sub_analysis.release_frame_index in (0, 1, 2)
+
+
 def test_align_and_blend_clips_resizes_and_is_immutable() -> None:
     clip_a = [np.full((60, 80, 3), 200, dtype=np.uint8) for _ in range(10)]
     clip_b = [np.full((40, 50, 3), 100, dtype=np.uint8) for _ in range(12)]
