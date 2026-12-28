@@ -1,6 +1,10 @@
 """Downstream pitcher mechanics analysis: pitch-view filtering, pose release, and overlay."""
 
-from kbo_cv.pitch_analysis.overlay import align_and_blend_clips, transcode_to_h264
+from kbo_cv.pitch_analysis.overlay import (
+    align_and_blend_clips,
+    render_release_comparison_image,
+    transcode_to_h264,
+)
 from kbo_cv.pitch_analysis.pitch_view_filter import (
     PitchSegment,
     extract_pitch_segments,
@@ -13,6 +17,7 @@ from kbo_cv.pitch_analysis.pose_release import (
     detect_release_frame,
     detect_throwing_hand,
     normalize_keypoints,
+    select_pitcher_keypoints,
 )
 
 __all__ = [
@@ -26,5 +31,7 @@ __all__ = [
     "extract_pitch_segments",
     "is_pitch_view_frame",
     "normalize_keypoints",
+    "render_release_comparison_image",
+    "select_pitcher_keypoints",
     "transcode_to_h264",
 ]

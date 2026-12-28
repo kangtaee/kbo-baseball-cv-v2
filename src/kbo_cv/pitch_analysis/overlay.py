@@ -7,7 +7,9 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
+
+from kbo_cv.pitch_analysis.pose_release import ReleaseAnalysis
 
 
 def align_and_blend_clips(
@@ -68,6 +70,129 @@ def align_and_blend_clips(
         blended.append(np.clip(mixed, 0.0, 255.0).astype(np.uint8))
 
     return blended
+
+
+def _validate_rgb_uint8(frame: np.ndarray, name: str) -> None:
+    if (
+        frame.ndim != 3
+        or frame.shape[2] != 3
+        or frame.dtype != np.uint8
+        or frame.shape[0] == 0
+        or frame.shape[1] == 0
+    ):
+        raise ValueError(
+            f"Expected non-empty RGB uint8 array for {name}, "
+            f"got shape={frame.shape}, dtype={frame.dtype}"
+        )
+
+
+def _load_font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _truncate_text(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.ImageFont | ImageFont.FreeTypeFont,
+    max_width: int,
+) -> str:
+    if draw.textlength(text, font=font) <= max_width:
+        return text
+    ellipsis = "..."
+    if draw.textlength(ellipsis, font=font) >= max_width:
+        return ""
+    trimmed = text
+    while trimmed and draw.textlength(trimmed + ellipsis, font=font) > max_width:
+        trimmed = trimmed[:-1]
+    return trimmed + ellipsis
+
+
+def render_release_comparison_image(
+    frame_a: np.ndarray,
+    release_a: ReleaseAnalysis,
+    frame_b: np.ndarray,
+    release_b: ReleaseAnalysis,
+    blended_release: np.ndarray,
+    panel_width: int = 480,
+) -> np.ndarray:
+    """Render a 3-panel Pitch A | Ghost Overlay | Pitch B comparison RGB image.
+
+    Pure NumPy/Pillow implementation; does not mutate any input arrays.
+    """
+    if panel_width < 240:
+        raise ValueError(f"panel_width must be >= 240, got {panel_width}")
+
+    _validate_rgb_uint8(frame_a, "frame_a")
+    _validate_rgb_uint8(frame_b, "frame_b")
+    _validate_rgb_uint8(blended_release, "blended_release")
+
+    panel_h = max(1, round(frame_a.shape[0] * (panel_width / frame_a.shape[1])))
+    bar_h = 46
+    divider_w = 4
+    total_w = 3 * panel_width + 2 * divider_w
+    total_h = bar_h + panel_h
+
+    canvas = Image.new("RGB", (total_w, total_h), color=(15, 23, 42))
+    canvas_draw = ImageDraw.Draw(canvas)
+    title_font = _load_font(15)
+    sub_font = _load_font(12)
+
+    dx = release_b.release_x - release_a.release_x
+    dy = release_b.release_y - release_a.release_y
+    d_arm = release_b.arm_slot_deg - release_a.arm_slot_deg
+
+    panels = [
+        (
+            frame_a,
+            "Pitch A",
+            (
+                f"rel={release_a.release_frame_index} ({release_a.release_time_sec:.2f}s) | "
+                f"{release_a.throwing_hand} | arm={release_a.arm_slot_deg:.1f} deg"
+            ),
+            (56, 189, 248),
+        ),
+        (
+            blended_release,
+            "Ghost Overlay (50/50)",
+            f"dX={dx:+.2f} | dY={dy:+.2f} | dArm={d_arm:+.1f} deg",
+            (250, 204, 21),
+        ),
+        (
+            frame_b,
+            "Pitch B",
+            (
+                f"rel={release_b.release_frame_index} ({release_b.release_time_sec:.2f}s) | "
+                f"{release_b.throwing_hand} | arm={release_b.arm_slot_deg:.1f} deg"
+            ),
+            (52, 211, 153),
+        ),
+    ]
+
+    max_text_w = panel_width - 20
+    for idx, (frame, title, subtitle, accent) in enumerate(panels):
+        x0 = idx * (panel_width + divider_w)
+        resized = Image.fromarray(frame, mode="RGB").resize(
+            (panel_width, panel_h), resample=Image.Resampling.BILINEAR
+        )
+        canvas.paste(resized, (x0, bar_h))
+
+        header = Image.new("RGB", (panel_width, bar_h), color=(15, 23, 42))
+        hdraw = ImageDraw.Draw(header)
+        hdraw.rectangle([0, bar_h - 3, panel_width - 1, bar_h - 1], fill=accent)
+        safe_title = _truncate_text(hdraw, title, title_font, max_text_w)
+        safe_sub = _truncate_text(hdraw, subtitle, sub_font, max_text_w)
+        hdraw.text((10, 6), safe_title, fill=accent, font=title_font)
+        hdraw.text((10, 25), safe_sub, fill=(226, 232, 240), font=sub_font)
+        canvas.paste(header, (x0, 0))
+
+        if idx < 2:
+            div_x = x0 + panel_width
+            canvas_draw.rectangle([div_x, 0, div_x + divider_w - 1, total_h - 1], fill=(51, 65, 85))
+
+    return np.asarray(canvas, dtype=np.uint8)
 
 
 def transcode_to_h264(

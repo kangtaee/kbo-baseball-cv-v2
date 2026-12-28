@@ -106,3 +106,45 @@ Settings: `imgsz=640`, `batch=1`, warm-up `15` runs + `60` timed runs (`5`/`20` 
 | `exp3_yolov8m_ui_mask` | ONNX Runtime | FP32 | GPU (CUDA) | 1 | 25.35 | 25.30 | 25.77 | 39.5 | — |
 | `exp3_yolov8m_ui_mask` | ONNX Runtime | FP32 | CPU | 1 | 939.32 | 790.08 | 1359.59 | 1.1 | — |
 | **`exp3_yolov8m_ui_mask`** | **TensorRT** | **FP16** | **Tesla T4** | **1** | **8.38** | **8.00** | **11.68** | **119.4** | *(2.96× vs PyTorch FP32)* |
+
+---
+
+## 6. Real KBO Broadcast Pitch Pose & Release-Aligned Ghost Overlay (Colab T4)
+
+Executed end-to-end via `notebooks/03_bench_and_pitch_pose.ipynb` on a real KBO broadcast highlight video (raw MP4 kept out of git and stored on Google Drive under `KBO_image_analytics_projcet_folder/v2_phase34_inputs/` & `v2_phase34_outputs/`).
+
+- **Source Footage**: KBO official channel (`@KBO1982`), `"[한화 vs 두산] ERA · 탈삼진 1위 두산 곽빈의 압도적인 10K 무실점 피칭 모먼트 | 8.11"` — [YouTube (`p55O9v1xKRI`)](https://www.youtube.com/watch?v=p55O9v1xKRI)
+- **Video Specs**: `854×480`, `30.00 fps`, `220.4 s` (`6,612` frames), scanned with `stride=2`
+- **Models**: `exp3_yolov8m_ui_mask` (pitch-view segmentation & pitcher bbox) + `yolo11m-pose.pt` (COCO-17 keypoints)
+- **Detected Pitch-View Segments**: **7** contiguous center-field broadcast segments (`Seg 00`–`Seg 06`)
+- **Selected Same-Camera Pair**: `Seg 00` (`33.0–35.3 s`, vs 3. 문현빈) & `Seg 01` (`56.2–59.1 s`, vs 4. 강백호), **`background_mse = 193.89`**
+
+### 6.1 Release Metrics (`Clip A` vs `Clip B`, Torso-Length Normalized)
+
+| Metric | Clip A (`Seg 00`, `33.0–35.3s`) | Clip B (`Seg 01`, `56.2–59.1s`) | Delta (`B - A`) |
+| :--- | ---: | ---: | ---: |
+| Valid / total frames | `61 / 68` | `71 / 86` | — |
+| `throwing_hand` | `right` | `right` | — |
+| `release_frame_index` | `44` | `43` | `-1` |
+| `release_time_sec` | `1.4667` | `1.4333` | `-0.0334` |
+| `release_x` (torso lengths) | `+0.8200` | `+1.0457` | `+0.2257` |
+| `release_y` (torso lengths) | `+1.9915` | `+2.0535` | `+0.0620` |
+| `arm_slot_deg` | **`48.66°`** | **`43.46°`** | **`-5.20°`** |
+| `peak_wrist_speed` (torso/s) | `23.4804` | `26.4244` | `+2.9440` |
+
+### 6.2 Exported H.264 Artifacts (Google Drive `v2_phase34_outputs/`)
+
+| File | Format / Specs | Size |
+| :--- | :--- | ---: |
+| `pitch_clip_a.mp4` | H.264 (`libx264`, `yuv420p`, `+faststart`), `68` frames | `246,747 B` |
+| `pitch_clip_b.mp4` | H.264 (`libx264`, `yuv420p`, `+faststart`), `86` frames | `297,021 B` |
+| **`pitch_ghost_overlay.mp4`** | H.264 (`libx264`, `yuv420p`, `+faststart`), **`26` release-aligned frames** | **`125,265 B`** |
+| `pitch_ghost_release_comparison.png` | 3-panel RGB PNG (`panel_width=420`) | `346,003 B` |
+| `pitch_release_summary.json` | Structured JSON summary | `1,614 B` |
+
+![Pitch A, 50/50 Release-Aligned Ghost Overlay, and Pitch B comparison](assets/pitch_ghost_release_comparison.png)
+
+### 6.3 Engineering Notes (Iterative Visual Debugging)
+1. **Multi-person pitcher matching (`select_pitcher_keypoints`)**: Center-field KBO shots contain 4 visible people (`pitcher`, `batter`, `catcher`, `judge`). Matching YOLO-Pose boxes to the KBO detector's `pitcher` box via IoU (`min_iou=0.20`) eliminated batter/catcher mis-selection.
+2. **Same-camera MSE pairing**: Choosing the pair with identical `throwing_hand`, time gap >= `3.0 s`, and minimum `64×36` median-background MSE locked both clips onto the exact same mound/board framing (`background_mse = 193.89`).
+3. **Catching follow-through domination via visual inspection (Before → After)**: The first heuristic (`speed + 2.5 * elevation_bonus + 1.5 * extension`) allowed unbounded wrist speed spikes (`46.9–60.9` torso/s) during follow-through to dominate, picking **`Seg 00: rel=55, arm=-74.9°`** and **`Seg 01: rel=53, arm=-88.1°`** (arm already swung below the shoulder). Gating candidates to near/above-shoulder frames (`wy - sy >= -0.10`, with submarine fallback) and bounding speed via `math.log1p(min(speed, 25.0))` shifted detection `10–11` frames earlier to the true release instant (**`48.7°` / `43.5°`**, and 6 of 7 segments within `36.8°–52.3°`).
