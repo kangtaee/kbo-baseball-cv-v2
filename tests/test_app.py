@@ -143,8 +143,9 @@ def test_predict_validation_and_compare(tmp_path: Path) -> None:
             data={"model_version": "v1", "conf": "0.25", "apply_ui_mask": "true"},
         )
         assert pred.status_code == 200
-        # UI zone detection suppressed
+        # UI zone detection suppressed and latency reported
         assert len(pred.json()["detections"]) == 1
+        assert pred.json()["inference_ms"] >= 0.0
 
         cmp_res = client.post(
             "/api/compare",
@@ -217,3 +218,74 @@ def test_async_video_job_and_sse_stream(tmp_path: Path) -> None:
         assert status_res.status_code == 200
         assert status_res.json()["status"] == "completed"
         assert client.get("/api/jobs/nonexistent").status_code == 404
+
+
+def test_studio_endpoints_natural_samples_and_spa_serving(tmp_path: Path) -> None:
+    samples = tmp_path / "samples"
+    samples.mkdir()
+    for name in ("10.png", "2.png", "1.png"):
+        (samples / name).write_bytes(_make_png_bytes())
+
+    frontend_dist = tmp_path / "frontend_dist"
+    (frontend_dist / "assets").mkdir(parents=True)
+    (frontend_dist / "index.html").write_text(
+        "<!doctype html><html><head><title>KBO Vision Studio</title></head><body>SPA</body></html>",
+        encoding="utf-8",
+    )
+    (frontend_dist / "assets" / "app.js").write_text("// stub", encoding="utf-8")
+
+    pitch_demo = tmp_path / "pitch_demo"
+    pitch_demo.mkdir()
+    docs_assets = tmp_path / "docs_assets"
+    docs_assets.mkdir()
+    (docs_assets / "pitch_ghost_release_comparison.png").write_bytes(_make_png_bytes())
+
+    settings = AppSettings(
+        db_path=tmp_path / "studio.db",
+        storage_dir=tmp_path / "storage",
+        templates_dir=Path(__file__).resolve().parent.parent / "templates",
+        samples_dir=samples,
+        frontend_dist_dir=frontend_dist,
+        pitch_demo_dir=pitch_demo,
+        docs_assets_dir=docs_assets,
+    )
+    app = create_app(
+        settings=settings,
+        v1_detector=_StubDetector("v1:stub", []),
+        v2_detector=_StubDetector("v2:stub", []),
+    )
+
+    with TestClient(app) as client:
+        # SPA index and mounted asset served when frontend/dist exists
+        root = client.get("/")
+        assert root.status_code == 200
+        assert "KBO Vision Studio" in root.text
+        assert client.get("/assets/app.js").status_code == 200
+
+        # Natural numeric ordering for sample frames
+        sample_names = [item["name"] for item in client.get("/api/samples").json()]
+        assert sample_names == ["1.png", "2.png", "10.png"]
+
+        # Pitch demo summary + allowlisted media + traversal block
+        demo = client.get("/api/pitch/demo")
+        assert demo.status_code == 200
+        body = demo.json()
+        assert body["total_pitch_segments_found"] == 7
+        assert body["clip_a"]["release"]["arm_slot_deg"] == 48.66
+        assert body["media"]["comparison_png_url"] == (
+            "/api/pitch/demo/media/pitch_ghost_release_comparison.png"
+        )
+        assert body["media"]["clip_a_url"] is None
+
+        png_res = client.get("/api/pitch/demo/media/pitch_ghost_release_comparison.png")
+        assert png_res.status_code == 200
+        assert client.get("/api/pitch/demo/media/..%2Fstudio.db").status_code == 404
+        assert client.get("/api/pitch/demo/media/secret.txt").status_code == 404
+
+        # Model Ops benchmarks endpoint
+        ops = client.get("/api/ops/benchmarks")
+        assert ops.status_code == 200
+        ops_json = ops.json()
+        assert ops_json["dataset_hygiene"]["v2_leakage_pct"] == 0.0
+        assert len(ops_json["ablation"]) == 5
+        assert len(ops_json["benchmarks"]) == 6

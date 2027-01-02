@@ -20,6 +20,9 @@ class AppSettings(BaseModel):
     storage_dir: Path = Path("outputs/web_storage")
     templates_dir: Path = Path("templates")
     samples_dir: Path = Path("dataset/images/test")
+    frontend_dist_dir: Path = Path("frontend/dist")
+    pitch_demo_dir: Path = Path("outputs/pitch_demo")
+    docs_assets_dir: Path = Path("docs/assets")
     v1_weights_path: Path | None = None
     v2_weights_path: Path | None = None
     max_image_bytes: int = 15 * 1024 * 1024
@@ -45,6 +48,9 @@ class AppSettings(BaseModel):
             storage_dir=Path(os.environ.get("KBO_STORAGE_DIR", "outputs/web_storage")),
             templates_dir=Path(os.environ.get("KBO_TEMPLATES_DIR", "templates")),
             samples_dir=Path(os.environ.get("KBO_SAMPLES_DIR", "dataset/images/test")),
+            frontend_dist_dir=Path(os.environ.get("KBO_FRONTEND_DIST_DIR", "frontend/dist")),
+            pitch_demo_dir=Path(os.environ.get("KBO_PITCH_DEMO_DIR", "outputs/pitch_demo")),
+            docs_assets_dir=Path(os.environ.get("KBO_DOCS_ASSETS_DIR", "docs/assets")),
             v1_weights_path=Path(v1_env) if v1_env else None,
             v2_weights_path=Path(v2_env) if v2_env else None,
             allowed_origins=allowed_origins,
