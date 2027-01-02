@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ExternalLink, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, Archive, ExternalLink, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { api, formatRoleKo } from '../lib/api';
 import type { SavedExperiment } from '../types/api';
@@ -14,7 +14,14 @@ export function ArchiveView({ onOpenReport }: ArchiveViewProps) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const { data: reports = [], isFetching, refetch } = useQuery({
+  const {
+    data: reports = [],
+    isLoading,
+    isFetching,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ['experiments'],
     queryFn: api.getExperiments,
   });
@@ -42,6 +49,9 @@ export function ArchiveView({ onOpenReport }: ArchiveViewProps) {
       setDeletingId(null);
     }
   };
+
+  const queryErrorText =
+    error instanceof Error ? error.message : '저장된 리포트를 불러오지 못했습니다.';
 
   return (
     <div className="space-y-5">
@@ -80,13 +90,43 @@ export function ArchiveView({ onOpenReport }: ArchiveViewProps) {
         </div>
       </div>
 
-      {errorMsg && (
-        <div className="rounded-xl bg-rose-500/10 border border-rose-500/40 px-3.5 py-2 text-xs text-rose-200">
-          {errorMsg}
+      {(errorMsg || (isError && reports.length > 0)) && (
+        <div className="rounded-xl bg-rose-500/10 border border-rose-500/40 px-3.5 py-2 text-xs text-rose-200 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <span>{errorMsg ?? `새로고침 실패: ${queryErrorText} (이전 목록을 유지합니다.)`}</span>
+          </span>
+          {isError && (
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-100 cursor-pointer shrink-0"
+            >
+              재시도
+            </button>
+          )}
         </div>
       )}
 
-      {filtered.length === 0 ? (
+      {isLoading ? (
+        <div className="rounded-2xl bg-[#0B1221] border border-slate-800 py-16 text-center text-xs text-slate-400">
+          아카이브 불러오는 중...
+        </div>
+      ) : isError && reports.length === 0 ? (
+        <div className="rounded-2xl bg-[#0B1221] border border-rose-500/40 py-14 text-center space-y-3">
+          <AlertTriangle className="w-8 h-8 text-rose-400 mx-auto" />
+          <div className="text-sm font-semibold text-rose-200">아카이브를 불러오지 못했습니다</div>
+          <div className="text-xs text-slate-400">{queryErrorText}</div>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>다시 시도</span>
+          </button>
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="rounded-2xl bg-[#0B1221] border border-dashed border-slate-800 py-16 text-center space-y-2">
           <Archive className="w-8 h-8 text-slate-600 mx-auto" />
           <div className="text-sm font-semibold text-slate-300">저장된 스카우팅 리포트가 없습니다</div>

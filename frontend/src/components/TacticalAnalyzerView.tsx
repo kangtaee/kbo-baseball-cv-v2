@@ -29,6 +29,7 @@ export function TacticalAnalyzerView({
   const canvasHandleRef = useRef<BroadcastCanvasHandle | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const autoLoadedRef = useRef(false);
+  const opSeqRef = useRef(0);
 
   const [prediction, setPrediction] = useState<PredictResponse | null>(null);
   const [confThreshold, setConfThreshold] = useState(0.25);
@@ -45,21 +46,20 @@ export function TacticalAnalyzerView({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeSampleName, setActiveSampleName] = useState<string | null>(null);
-  const [savedFlag, setSavedFlag] = useState(false);
+  const [savedId, setSavedId] = useState<string | null>(null);
 
   const { data: samples = [] } = useQuery({
     queryKey: ['samples'],
     queryFn: api.getSamples,
   });
 
-  const runPrediction = async (file: File, sampleName?: string) => {
+  const runPrediction = async (file: File, sampleName?: string, seqOverride?: number) => {
+    const seq = seqOverride ?? ++opSeqRef.current;
     setIsPredicting(true);
     setErrorMessage(null);
-    setSavedFlag(false);
     setSelectedIndex(null);
     setStatusMessage(`${file.name} 분석 중...`);
-    if (sampleName) setActiveSampleName(sampleName);
-    else setActiveSampleName(null);
+    setActiveSampleName(sampleName ?? null);
 
     try {
       const res = await api.predictImage({
@@ -69,33 +69,47 @@ export function TacticalAnalyzerView({
         applyUiMask,
         applyRoleRefiner,
       });
+      if (seq !== opSeqRef.current) return;
       setPrediction(res);
       setStatusMessage(
         `${res.original_filename} · ${res.detections.length}명 탐지 · ${res.inference_ms.toFixed(0)}ms`,
       );
     } catch (err) {
+      if (seq !== opSeqRef.current) return;
       setErrorMessage(err instanceof Error ? err.message : '추론 요청에 실패했습니다.');
       setStatusMessage(null);
     } finally {
-      setIsPredicting(false);
+      if (seq === opSeqRef.current) {
+        setIsPredicting(false);
+      }
     }
   };
 
   const handleSampleClick = async (name: string, url: string) => {
+    const seq = ++opSeqRef.current;
+    setIsPredicting(true);
+    setErrorMessage(null);
+    setActiveSampleName(name);
+    setStatusMessage(`${name} 불러오는 중...`);
     try {
       const res = await fetch(url);
       if (!res.ok) throw new Error(`샘플 이미지 로드 실패 (HTTP ${res.status})`);
       const blob = await res.blob();
+      if (seq !== opSeqRef.current) return;
       const file = new File([blob], name, { type: blob.type || 'image/png' });
-      await runPrediction(file, name);
+      await runPrediction(file, name, seq);
     } catch (err) {
+      if (seq !== opSeqRef.current) return;
       setErrorMessage(err instanceof Error ? err.message : '샘플 로드 실패');
+      setIsPredicting(false);
     }
   };
 
   // Restore saved report when opened from Archive
   useEffect(() => {
     if (!restoredReport) return;
+    opSeqRef.current += 1;
+    setIsPredicting(false);
     setPrediction({
       id: restoredReport.id,
       original_filename: restoredReport.original_filename,
@@ -111,7 +125,7 @@ export function TacticalAnalyzerView({
       detections: restoredReport.detections,
     });
     setSelectedIndex(null);
-    setSavedFlag(true);
+    setSavedId(restoredReport.id);
     setActiveSampleName(null);
     setStatusMessage(`아카이브 리포트 복원: ${restoredReport.original_filename}`);
     setErrorMessage(null);
@@ -159,20 +173,23 @@ export function TacticalAnalyzerView({
     });
   };
 
+  const isCurrentSaved = Boolean(prediction && savedId === prediction.id);
+
   const handleSave = async () => {
-    if (!prediction || isSaving) return;
+    if (!prediction || isSaving || isPredicting || isCurrentSaved) return;
+    const target = prediction;
     setIsSaving(true);
     setErrorMessage(null);
     try {
       await api.saveExperiment({
-        id: prediction.id,
-        original_filename: prediction.original_filename,
-        image_url: prediction.image_url,
-        model_version: prediction.model_version,
-        detections: prediction.detections,
+        id: target.id,
+        original_filename: target.original_filename,
+        image_url: target.image_url,
+        model_version: target.model_version,
+        detections: target.detections,
       });
-      setSavedFlag(true);
-      setStatusMessage(`리포트 저장 완료 (${prediction.original_filename})`);
+      setSavedId(target.id);
+      setStatusMessage(`리포트 저장 완료 (${target.original_filename})`);
       await queryClient.invalidateQueries({ queryKey: ['experiments'] });
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : '리포트 저장에 실패했습니다.');
@@ -183,10 +200,19 @@ export function TacticalAnalyzerView({
 
   const handleExportJson = () => {
     if (!prediction) return;
-    const blob = new Blob(
-      [JSON.stringify({ ...prediction, exported_detections: filteredDetections }, null, 2)],
-      { type: 'application/json' },
-    );
+    const payload =
+      prediction.backend_mode === 'saved'
+        ? {
+            id: prediction.id,
+            original_filename: prediction.original_filename,
+            image_url: prediction.image_url,
+            model_version: prediction.model_version,
+            backend_mode: prediction.backend_mode,
+            detections: prediction.detections,
+            exported_detections: filteredDetections,
+          }
+        : { ...prediction, exported_detections: filteredDetections };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -199,7 +225,10 @@ export function TacticalAnalyzerView({
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) void runPrediction(file);
+    if (file) {
+      autoLoadedRef.current = true;
+      void runPrediction(file);
+    }
   };
 
   return (
@@ -260,11 +289,11 @@ export function TacticalAnalyzerView({
           <button
             type="button"
             onClick={handleSave}
-            disabled={!prediction || isSaving || savedFlag}
+            disabled={!prediction || isPredicting || isSaving || isCurrentSaved}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition cursor-pointer disabled:opacity-45"
           >
             {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            <span>{savedFlag ? '저장됨' : '리포트 저장'}</span>
+            <span>{isCurrentSaved ? '저장됨' : '리포트 저장'}</span>
           </button>
         </div>
       </div>

@@ -70,15 +70,21 @@ export function App() {
         />
 
         <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-7 max-w-[1440px]">
-          {activeView === 'tactical' && (
+          <div className={activeView === 'tactical' ? 'block' : 'hidden'}>
             <TacticalAnalyzerView
               restoredReport={restoredReport}
               onClearRestored={() => setRestoredReport(null)}
             />
-          )}
-          {activeView === 'pitch' && <PitchLabView />}
-          {activeView === 'archive' && <ArchiveView onOpenReport={handleOpenReport} />}
-          {activeView === 'ops' && <ModelOpsView health={health} />}
+          </div>
+          <div className={activeView === 'pitch' ? 'block' : 'hidden'}>
+            <PitchLabView />
+          </div>
+          <div className={activeView === 'archive' ? 'block' : 'hidden'}>
+            <ArchiveView onOpenReport={handleOpenReport} />
+          </div>
+          <div className={activeView === 'ops' ? 'block' : 'hidden'}>
+            <ModelOpsView health={health} />
+          </div>
         </main>
       </div>
     </StudioErrorBoundary>

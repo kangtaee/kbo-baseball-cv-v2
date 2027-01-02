@@ -30,6 +30,7 @@ export const ROLE_MAP: Record<string, RoleMeta> = Object.fromEntries(
   ROLES.map((role) => [role.key, role]),
 );
 
+// Kept in sync with src/kbo_cv/constants.py DEFAULT_UI_ZONES
 export const DEFAULT_UI_ZONES: ReadonlyArray<{
   label: string;
   x1: number;
@@ -37,9 +38,10 @@ export const DEFAULT_UI_ZONES: ReadonlyArray<{
   x2: number;
   y2: number;
 }> = [
-  { label: 'Scoreboard', x1: 0.0, y1: 0.0, x2: 0.34, y2: 0.14 },
-  { label: 'Player Card', x1: 0.0, y1: 0.72, x2: 0.18, y2: 1.0 },
-  { label: 'Pitch Zone', x1: 0.80, y1: 0.65, x2: 1.0, y2: 1.0 },
+  { label: 'Left Player Card', x1: 0.0, y1: 0.2, x2: 0.18, y2: 0.85 },
+  { label: 'Top-Left Scorebug', x1: 0.0, y1: 0.0, x2: 0.4, y2: 0.16 },
+  { label: 'Bottom-Left Scorebug', x1: 0.0, y1: 0.72, x2: 0.24, y2: 0.99 },
+  { label: 'Bottom Ticker', x1: 0.0, y1: 0.9, x2: 1.0, y2: 1.0 },
 ];
 
 export function formatRoleKo(roleKey: string): string {
@@ -113,6 +115,8 @@ export const api = {
     fd.append('file', file);
     return fetchJson<JobStatusResponse>('/api/jobs/video', { method: 'POST', body: fd });
   },
+  getVideoJob: (jobId: string) =>
+    fetchJson<JobStatusResponse>(`/api/jobs/${encodeURIComponent(jobId)}`),
   getPitchDemo: () => fetchJson<PitchDemoResponse>('/api/pitch/demo'),
   getOpsBenchmarks: () => fetchJson<OpsBenchmarksResponse>('/api/ops/benchmarks'),
 };

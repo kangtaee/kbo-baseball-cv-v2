@@ -51,8 +51,17 @@ export function FieldFormationRadar({
           return (
             <g
               key={`${det.class_name}-${idx}`}
+              role="button"
+              tabIndex={0}
+              aria-label={`${formatRoleKo(det.class_name)} ${(det.confidence * 100).toFixed(0)}% 선택`}
               onClick={() => onSelectDetection(idx)}
-              className="cursor-pointer"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectDetection(idx);
+                }
+              }}
+              className="cursor-pointer focus:outline-none"
             >
               {isSelected && <circle cx={cx} cy={cy} r="13" fill="none" stroke="#FFFFFF" strokeWidth="1.5" opacity="0.9" />}
               <circle cx={cx} cy={cy} r={isSelected ? 7.5 : 6} fill={color} stroke="#070B14" strokeWidth="1.5" />

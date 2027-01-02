@@ -60,6 +60,8 @@ cd frontend && npm ci && npm run build && cd ..
 .venv/Scripts/uvicorn kbo_cv.app.main:create_app --factory --port 8000
 ```
 
+> Legacy v1-vs-v2 comparison remains available via `POST /api/compare` (and `templates/index.html` fallback), while the main KBO Vision Studio SPA focuses on club/broadcast production workflows.
+
 ## Hybrid Local (CPU) + Colab (T4 GPU) Workflow
 
 1. **Local CPU**: develop modules, run `pytest` & `ruff`, inspect datasets, run the FastAPI + Canvas UI (works gracefully in `demo_no_weights` mode or with exported ONNX CPU weights).

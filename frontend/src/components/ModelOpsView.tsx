@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, Cpu, Gauge, Loader2, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Cpu, Gauge, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../lib/api';
 import type { HealthResponse } from '../types/api';
@@ -19,10 +19,30 @@ const METRIC_LABELS: Record<MetricKey, { label: string; isLowerBetter: boolean; 
 
 export function ModelOpsView({ health }: ModelOpsViewProps) {
   const [metric, setMetric] = useState<MetricKey>('map50');
-  const { data: ops, isLoading } = useQuery({
+  const { data: ops, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['ops-benchmarks'],
     queryFn: api.getOpsBenchmarks,
   });
+
+  if (isError && !ops) {
+    return (
+      <div className="rounded-2xl bg-[#0B1221] border border-rose-500/40 py-14 text-center space-y-3">
+        <AlertTriangle className="w-8 h-8 text-rose-400 mx-auto" />
+        <div className="text-sm font-semibold text-rose-200">벤치마크 데이터를 불러오지 못했습니다</div>
+        <div className="text-xs text-slate-400">
+          {error instanceof Error ? error.message : '서버 응답 오류'}
+        </div>
+        <button
+          type="button"
+          onClick={() => void refetch()}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 cursor-pointer"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>다시 시도</span>
+        </button>
+      </div>
+    );
+  }
 
   if (isLoading || !ops) {
     return (

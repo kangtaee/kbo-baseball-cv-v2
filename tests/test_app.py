@@ -289,3 +289,68 @@ def test_studio_endpoints_natural_samples_and_spa_serving(tmp_path: Path) -> Non
         assert ops_json["dataset_hygiene"]["v2_leakage_pct"] == 0.0
         assert len(ops_json["ablation"]) == 5
         assert len(ops_json["benchmarks"]) == 6
+
+    # Verify dual_clips summary normalization and dynamic segment timestamps
+    import json
+
+    from kbo_cv.app.studio_data import build_pitch_demo_response
+
+    dual_dir = tmp_path / "dual_demo"
+    dual_dir.mkdir()
+    dual_summary = {
+        "detector_model": "exp3_yolov8m_ui_mask",
+        "pose_model": "yolo11m-pose.pt",
+        "source_video": {
+            "mode": "dual_clips",
+            "clip_a": {"width": 1920, "height": 1080, "fps": 60.0, "total_frames": 90, "duration_sec": 1.5},  # noqa: E501
+            "clip_b": {"width": 1920, "height": 1080, "fps": 60.0, "total_frames": 120, "duration_sec": 2.0},  # noqa: E501
+            "combined_frames": 210,
+        },
+        "total_pitch_segments_found": 2,
+        "background_mse": 45.0,
+        "clip_a": {
+            "segment": {"start_sec": 0.0, "end_sec": 1.5, "duration_sec": 1.5},
+            "valid_pose_frames": 40,
+            "total_frames": 90,
+            "release": {
+                "throwing_hand": "right",
+                "release_frame_index": 30,
+                "release_time_sec": 0.5,
+                "release_x": 0.8,
+                "release_y": 1.9,
+                "arm_slot_deg": 45.0,
+                "peak_wrist_speed": 20.0,
+            },
+        },
+        "clip_b": {
+            "segment": {"start_sec": 0.0, "end_sec": 2.0, "duration_sec": 2.0},
+            "valid_pose_frames": 50,
+            "total_frames": 120,
+            "release": {
+                "throwing_hand": "right",
+                "release_frame_index": 35,
+                "release_time_sec": 0.583,
+                "release_x": 0.9,
+                "release_y": 2.0,
+                "arm_slot_deg": 42.0,
+                "peak_wrist_speed": 22.0,
+            },
+        },
+        "deltas_b_minus_a": {
+            "delta_release_x": 0.1,
+            "delta_release_y": 0.1,
+            "delta_arm_slot_deg": -3.0,
+            "delta_peak_wrist_speed": 2.0,
+        },
+    }
+    (dual_dir / "pitch_release_summary.json").write_text(
+        json.dumps(dual_summary), encoding="utf-8"
+    )
+    dual_resp = build_pitch_demo_response(dual_dir, docs_assets)
+    assert dual_resp.video_width == 1920
+    assert dual_resp.video_height == 1080
+    assert dual_resp.video_fps == 60.0
+    assert dual_resp.total_frames == 210
+    assert dual_resp.video_duration_sec == 3.5
+    assert "0.0–1.5s" in dual_resp.clip_a.matchup
+    assert "문현빈" not in dual_resp.clip_a.matchup

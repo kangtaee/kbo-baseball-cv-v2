@@ -112,7 +112,7 @@ def resolve_pitch_demo_media_path(
     return None
 
 
-def _load_pitch_summary_dict(pitch_demo_dir: Path) -> dict[str, object]:
+def _load_pitch_summary_dict(pitch_demo_dir: Path) -> tuple[dict[str, object], bool]:
     for candidate in (
         pitch_demo_dir / "pitch_release_summary.json",
         pitch_demo_dir.parent / "pitch_release_summary.json",
@@ -121,10 +121,47 @@ def _load_pitch_summary_dict(pitch_demo_dir: Path) -> dict[str, object]:
             try:
                 loaded = json.loads(candidate.read_text(encoding="utf-8"))
                 if isinstance(loaded, dict) and "clip_a" in loaded and "clip_b" in loaded:
-                    return loaded
+                    return loaded, False
             except (OSError, ValueError) as exc:
                 logger.warning("Failed to parse %s: %s", candidate, exc)
-    return _FALLBACK_PITCH_SUMMARY
+    return _FALLBACK_PITCH_SUMMARY, True
+
+
+def _extract_source_metrics(
+    raw_src: object,
+    is_fallback: bool,
+) -> tuple[int, int, float, float, int]:
+    """Normalize both single-source and dual-clips source_video schemas."""
+    if not isinstance(raw_src, dict):
+        return (854, 480, 30.0, 220.4, 6612) if is_fallback else (0, 0, 0.0, 0.0, 0)
+
+    if raw_src.get("mode") == "dual_clips" or ("clip_a" in raw_src and "clip_b" in raw_src):
+        ca = raw_src.get("clip_a") if isinstance(raw_src.get("clip_a"), dict) else {}
+        cb = raw_src.get("clip_b") if isinstance(raw_src.get("clip_b"), dict) else {}
+        width = int(ca.get("width", 0))
+        height = int(ca.get("height", 0))
+        fps = float(ca.get("fps", 0.0))
+        dur_a = float(ca.get("duration_sec", 0.0))
+        dur_b = float(cb.get("duration_sec", 0.0))
+        total = int(
+            raw_src.get(
+                "combined_frames",
+                int(ca.get("total_frames", 0)) + int(cb.get("total_frames", 0)),
+            )
+        )
+        return width, height, fps, round(dur_a + dur_b, 2), total
+
+    return (
+        int(raw_src.get("width", 854 if is_fallback else 0)),
+        int(raw_src.get("height", 480 if is_fallback else 0)),
+        float(raw_src.get("fps", 30.0 if is_fallback else 0.0)),
+        float(raw_src.get("duration_sec", 220.4 if is_fallback else 0.0)),
+        int(raw_src.get("total_frames", 6612 if is_fallback else 0)),
+    )
+
+
+def _format_segment_window(seg: PitchClipSegment) -> str:
+    return f"{seg.start_sec:.1f}–{seg.end_sec:.1f}s"
 
 
 def build_pitch_demo_response(
@@ -132,10 +169,7 @@ def build_pitch_demo_response(
     docs_assets_dir: Path,
 ) -> PitchDemoResponse:
     """Build the verified KBO Pitch Biomechanics Lab payload with live media availability."""
-    raw = _load_pitch_summary_dict(pitch_demo_dir)
-    src = raw.get("source_video", {})
-    if not isinstance(src, dict):
-        src = {}
+    raw, is_fallback = _load_pitch_summary_dict(pitch_demo_dir)
     clip_a_raw = raw["clip_a"]
     clip_b_raw = raw["clip_b"]
     deltas_raw = raw["deltas_b_minus_a"]
@@ -145,40 +179,70 @@ def build_pitch_demo_response(
         and isinstance(deltas_raw, dict)
     ):
         raw = _FALLBACK_PITCH_SUMMARY
-        src = raw["source_video"]  # type: ignore[assignment]
+        is_fallback = True
         clip_a_raw = raw["clip_a"]  # type: ignore[assignment]
         clip_b_raw = raw["clip_b"]  # type: ignore[assignment]
         deltas_raw = raw["deltas_b_minus_a"]  # type: ignore[assignment]
+
+    width, height, fps, duration_sec, total_frames = _extract_source_metrics(
+        raw.get("source_video"), is_fallback
+    )
+    seg_a = PitchClipSegment(**clip_a_raw["segment"])
+    seg_b = PitchClipSegment(**clip_b_raw["segment"])
+
+    # Only attach reference outing batter annotations when matching the built-in Kwak Bin demo.
+    raw_src = raw.get("source_video")
+    is_reference_demo = is_fallback or (
+        isinstance(raw_src, dict)
+        and raw_src.get("filename") == "kbo_pitch_source.mp4"
+        and abs(seg_a.start_sec - 33.0) < 0.5
+        and abs(seg_b.start_sec - 56.2) < 0.5
+    )
+
+    matchup_a = (
+        f"vs 3. 문현빈 ({_format_segment_window(seg_a)})"
+        if is_reference_demo
+        else f"Segment A ({_format_segment_window(seg_a)})"
+    )
+    matchup_b = (
+        f"vs 4. 강백호 ({_format_segment_window(seg_b)})"
+        if is_reference_demo
+        else f"Segment B ({_format_segment_window(seg_b)})"
+    )
 
     def _media_url(name: str) -> str | None:
         found = resolve_pitch_demo_media_path(name, pitch_demo_dir, docs_assets_dir)
         return f"/api/pitch/demo/media/{name}" if found is not None else None
 
     return PitchDemoResponse(
-        source_title="두산 곽빈(#47) 10K 무실점 피칭 모먼트 | 한화 vs 두산 (8.11)",
-        source_channel="KBO 공식 채널 (@KBO1982)",
-        source_url="https://www.youtube.com/watch?v=p55O9v1xKRI",
-        video_width=int(src.get("width", 854)),
-        video_height=int(src.get("height", 480)),
-        video_fps=float(src.get("fps", 30.0)),
-        video_duration_sec=float(src.get("duration_sec", 220.4)),
-        total_frames=int(src.get("total_frames", 6612)),
+        source_title=(
+            "두산 곽빈(#47) 10K 무실점 피칭 모먼트 | 한화 vs 두산 (8.11)"
+            if is_reference_demo
+            else "Loaded Pitch Release Summary"
+        ),
+        source_channel="KBO 공식 채널 (@KBO1982)" if is_reference_demo else "Custom Upload",
+        source_url="https://www.youtube.com/watch?v=p55O9v1xKRI" if is_reference_demo else "",
+        video_width=width,
+        video_height=height,
+        video_fps=fps,
+        video_duration_sec=duration_sec,
+        total_frames=total_frames,
         detector_model=str(raw.get("detector_model", "exp3_yolov8m_ui_mask")),
         pose_model=str(raw.get("pose_model", "yolo11m-pose.pt")),
-        total_pitch_segments_found=int(raw.get("total_pitch_segments_found", 7)),
-        background_mse=float(raw.get("background_mse", 193.89)),
+        total_pitch_segments_found=int(raw.get("total_pitch_segments_found", 0)),
+        background_mse=float(raw.get("background_mse", 0.0)),
         clip_a=PitchClipSummary(
-            label="Pitch A · Seg 00",
-            matchup="vs 3. 문현빈 (33.0–35.3s)",
-            segment=PitchClipSegment(**clip_a_raw["segment"]),
+            label="Pitch A · Seg 00" if is_reference_demo else "Pitch A",
+            matchup=matchup_a,
+            segment=seg_a,
             valid_pose_frames=int(clip_a_raw["valid_pose_frames"]),
             total_frames=int(clip_a_raw["total_frames"]),
             release=PitchClipRelease(**clip_a_raw["release"]),
         ),
         clip_b=PitchClipSummary(
-            label="Pitch B · Seg 01",
-            matchup="vs 4. 강백호 (56.2–59.1s)",
-            segment=PitchClipSegment(**clip_b_raw["segment"]),
+            label="Pitch B · Seg 01" if is_reference_demo else "Pitch B",
+            matchup=matchup_b,
+            segment=seg_b,
             valid_pose_frames=int(clip_b_raw["valid_pose_frames"]),
             total_frames=int(clip_b_raw["total_frames"]),
             release=PitchClipRelease(**clip_b_raw["release"]),

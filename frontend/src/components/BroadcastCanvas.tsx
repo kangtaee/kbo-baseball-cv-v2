@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, forwardRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { DEFAULT_UI_ZONES, formatRoleKo, roleColor } from '../lib/api';
 import type { DetectionItem } from '../types/api';
 
@@ -52,11 +52,15 @@ export const BroadcastCanvas = forwardRef<BroadcastCanvasHandle, BroadcastCanvas
   ) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const imgRef = useRef<HTMLImageElement | null>(null);
+    const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+    const [loadError, setLoadError] = useState(false);
 
     useImperativeHandle(ref, () => ({
       exportPng(filename: string) {
         const canvas = canvasRef.current;
-        if (!canvas || !canvas.width || !canvas.height) return;
+        if (!canvas || !canvas.width || !canvas.height || !imageUrl || loadedUrl !== imageUrl) {
+          return;
+        }
         const link = document.createElement('a');
         link.download = filename.replace(/\.[^.]+$/, '') + '_hud.png';
         link.href = canvas.toDataURL('image/png');
@@ -67,15 +71,20 @@ export const BroadcastCanvas = forwardRef<BroadcastCanvasHandle, BroadcastCanvas
     const redraw = () => {
       const canvas = canvasRef.current;
       const img = imgRef.current;
-      if (!canvas || !img) return;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      if (!img || !imageUrl || loadedUrl !== imageUrl) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        return;
+      }
       const cw = img.naturalWidth || img.width;
       const ch = img.naturalHeight || img.height;
       if (!cw || !ch) return;
 
       canvas.width = cw;
       canvas.height = ch;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
 
       ctx.clearRect(0, 0, cw, ch);
       ctx.drawImage(img, 0, 0, cw, ch);
@@ -156,28 +165,37 @@ export const BroadcastCanvas = forwardRef<BroadcastCanvasHandle, BroadcastCanvas
     };
 
     useEffect(() => {
-      if (!imageUrl) {
-        imgRef.current = null;
-        return;
+      imgRef.current = null;
+      setLoadedUrl(null);
+      setLoadError(false);
+      if (canvasRef.current) {
+        const ctx = canvasRef.current.getContext('2d');
+        ctx?.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
       }
+      if (!imageUrl) return;
       let cancelled = false;
       const img = new Image();
       img.onload = () => {
         if (cancelled) return;
         imgRef.current = img;
-        redraw();
+        setLoadedUrl(imageUrl);
+      };
+      img.onerror = () => {
+        if (cancelled) return;
+        imgRef.current = null;
+        setLoadedUrl(null);
+        setLoadError(true);
       };
       img.src = imageUrl;
       return () => {
         cancelled = true;
       };
-      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [imageUrl]);
 
     useEffect(() => {
       redraw();
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [detections, confThreshold, enabledClasses, showUiZones, selectedIndex]);
+    }, [loadedUrl, detections, confThreshold, enabledClasses, showUiZones, selectedIndex]);
 
     const handleCanvasClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
       const canvas = canvasRef.current;
@@ -207,6 +225,15 @@ export const BroadcastCanvas = forwardRef<BroadcastCanvasHandle, BroadcastCanvas
         <div className="aspect-video w-full rounded-2xl bg-[#0B1221] studio-grid-bg border border-dashed border-slate-700/80 flex flex-col items-center justify-center text-slate-400 p-6 text-center">
           <div className="text-sm font-semibold text-slate-200">분석할 KBO 중계 장면을 선택하거나 업로드하세요</div>
           <div className="text-xs text-slate-500 mt-1">하단 샘플 썸네일 클릭 또는 PNG / JPG / WEBP 드래그 앤 드롭</div>
+        </div>
+      );
+    }
+
+    if (loadError) {
+      return (
+        <div className="aspect-video w-full rounded-2xl bg-[#0B1221] border border-rose-500/40 flex flex-col items-center justify-center text-rose-200 p-6 text-center">
+          <div className="text-sm font-semibold">이미지를 불러오지 못했습니다</div>
+          <div className="text-xs text-rose-300/80 mt-1">다른 프레임을 선택하거나 다시 업로드해 주세요.</div>
         </div>
       );
     }

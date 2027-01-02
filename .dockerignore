@@ -13,7 +13,10 @@ outputs
 runs
 tests
 notebooks
-docs
+docs/*
+!docs/assets
+docs/assets/*
+!docs/assets/pitch_ghost_release_comparison.png
 *.db
 *.sqlite3
 *.pt
