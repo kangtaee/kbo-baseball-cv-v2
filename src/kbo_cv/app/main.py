@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import tempfile
+import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,7 +15,7 @@ from urllib.parse import quote
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from PIL import Image
@@ -34,14 +36,30 @@ from kbo_cv.app.schemas import (
     DetectionItem,
     HealthResponse,
     JobStatusResponse,
+    OpsBenchmarksResponse,
+    PitchDemoResponse,
     PredictResponse,
     SampleItem,
     SavedExperimentResponse,
     SaveExperimentRequest,
 )
+from kbo_cv.app.studio_data import (
+    build_ops_benchmarks_response,
+    build_pitch_demo_response,
+    resolve_pitch_demo_media_path,
+)
 from kbo_cv.constants import CLASS_NAMES
 from kbo_cv.data.augmentations import BroadcastUIMaskTransform
 from kbo_cv.models.role_refiner import DetectionBox, build_team_anchors, refine_detections
+
+_NATURAL_NUM_RE = re.compile(r"(\d+)")
+
+
+def _natural_sort_key(path: Path) -> list[int | str]:
+    return [
+        int(part) if part.isdigit() else part.lower()
+        for part in _NATURAL_NUM_RE.split(path.name)
+    ]
 
 
 def _apply_optional_postprocessing(
@@ -168,6 +186,10 @@ def create_app(
         return response
 
     app.mount("/static", StaticFiles(directory=str(cfg.storage_dir)), name="static")
+    spa_assets_dir = cfg.frontend_dist_dir / "assets"
+    if spa_assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(spa_assets_dir)), name="spa_assets")
+    spa_index_path = cfg.frontend_dist_dir / "index.html"
     templates = Jinja2Templates(directory=str(cfg.templates_dir))
 
     @app.get("/health", response_model=HealthResponse)
@@ -181,8 +203,10 @@ def create_app(
             v2_mode=det_v2.mode,
         )
 
-    @app.get("/", response_class=HTMLResponse)
-    async def index(request: Request) -> HTMLResponse:
+    @app.get("/", response_model=None)
+    async def index(request: Request) -> Response:
+        if spa_index_path.is_file():
+            return FileResponse(str(spa_index_path))
         return templates.TemplateResponse(
             request=request,
             name="index.html",
@@ -194,13 +218,41 @@ def create_app(
         if not cfg.samples_dir.exists():
             return []
         items = sorted(
-            p
-            for p in cfg.samples_dir.iterdir()
-            if p.is_file() and p.suffix.lower() in DEFAULT_ALLOWED_IMAGE_EXTS
-        )[:12]
+            (
+                p
+                for p in cfg.samples_dir.iterdir()
+                if p.is_file() and p.suffix.lower() in DEFAULT_ALLOWED_IMAGE_EXTS
+            ),
+            key=_natural_sort_key,
+        )[:24]
         return [
             SampleItem(name=p.name, url=f"/api/samples/{quote(p.name, safe='')}") for p in items
         ]
+
+    @app.get("/api/pitch/demo", response_model=PitchDemoResponse)
+    def get_pitch_demo() -> PitchDemoResponse:
+        return build_pitch_demo_response(
+            pitch_demo_dir=cfg.pitch_demo_dir,
+            docs_assets_dir=cfg.docs_assets_dir,
+        )
+
+    @app.get("/api/pitch/demo/media/{filename}")
+    def get_pitch_demo_media(filename: str) -> FileResponse:
+        resolved = resolve_pitch_demo_media_path(
+            filename=filename,
+            pitch_demo_dir=cfg.pitch_demo_dir,
+            docs_assets_dir=cfg.docs_assets_dir,
+        )
+        if resolved is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Pitch demo media not found.",
+            )
+        return FileResponse(str(resolved))
+
+    @app.get("/api/ops/benchmarks", response_model=OpsBenchmarksResponse)
+    def get_ops_benchmarks() -> OpsBenchmarksResponse:
+        return build_ops_benchmarks_response()
 
     @app.get("/api/samples/{sample_name}")
     def get_sample(sample_name: str) -> FileResponse:
@@ -232,6 +284,7 @@ def create_app(
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
         detector = det_v1 if model_version == "v1" else det_v2
+        t0 = time.perf_counter()
         try:
             detections = await asyncio.to_thread(
                 _run_image_inference,
@@ -244,6 +297,7 @@ def create_app(
         except Exception:
             save_path.unlink(missing_ok=True)
             raise
+        inference_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
         return PredictResponse(
             id=uid,
@@ -256,6 +310,7 @@ def create_app(
             height=height,
             ui_mask_applied=apply_ui_mask,
             role_refiner_applied=apply_role_refiner,
+            inference_ms=inference_ms,
             detections=detections,
         )
 

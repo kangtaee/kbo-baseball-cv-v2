@@ -32,24 +32,35 @@ kbo-baseball-cv-v2/
 │       ├── database.py                  # SQLite repository (parameterized queries, WAL)
 │       ├── inference.py                 # Safe upload validation & pluggable backends
 │       ├── jobs.py                      # ThreadPool async video jobs + SSE progress stream
-│       └── main.py                      # FastAPI app factory
-├── templates/index.html                 # Canvas dynamic overlay, v1-vs-v2 compare, async jobs
+│       ├── studio_data.py               # Verified pitch demo & ops telemetry providers
+│       └── main.py                      # FastAPI app factory & SPA static serving
+├── frontend/                            # KBO Vision Studio (React 19 + TS + Tailwind v4)
+│   └── src/components/                  # Tactical HUD, Pitch Lab, Archive, Model Ops
+├── templates/index.html                 # Legacy Bootstrap fallback template
 ├── notebooks/
 │   ├── 01_phase0_audit_and_baseline.ipynb
 │   ├── 02_train_and_ablation.ipynb
 │   └── 03_bench_and_pitch_pose.ipynb
-├── Dockerfile                           # Non-root Python 3.11 + FFmpeg container
-└── .github/workflows/ci.yml             # Ruff + pytest (>=80% coverage) CI
+├── Dockerfile                           # 2-stage Node 22 + non-root Python 3.11 + FFmpeg
+└── .github/workflows/ci.yml             # Ruff + pytest (>=80%) + frontend tsc/vite CI
 ```
 
 ## Quickstart (Local CPU)
 
 ```bash
+# 1) Backend API
 uv venv --python 3.11
 uv pip install --python .venv/Scripts/python.exe -e ".[dev,app]"
 .venv/Scripts/pytest -v --cov=kbo_cv --cov-report=term-missing
-.venv/Scripts/uvicorn kbo_cv.app.main:app --reload
+
+# 2) KBO Vision Studio Frontend (React 19 + TypeScript + Tailwind v4)
+cd frontend && npm ci && npm run build && cd ..
+
+# 3) Run Unified Service (serves built SPA + API on one port)
+.venv/Scripts/uvicorn kbo_cv.app.main:create_app --factory --port 8000
 ```
+
+> Legacy v1-vs-v2 comparison remains available via `POST /api/compare` (and `templates/index.html` fallback), while the main KBO Vision Studio SPA focuses on club/broadcast production workflows.
 
 ## Hybrid Local (CPU) + Colab (T4 GPU) Workflow
 

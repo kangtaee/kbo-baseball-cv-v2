@@ -42,6 +42,7 @@ class PredictResponse(BaseModel):
     height: int
     ui_mask_applied: bool
     role_refiner_applied: bool
+    inference_ms: float = 0.0
     detections: list[DetectionItem]
 
 
@@ -122,3 +123,126 @@ class HealthResponse(BaseModel):
     v1_mode: str
     v2_backend: str
     v2_mode: str
+
+
+class PitchClipRelease(BaseModel):
+    """Normalized release mechanics for a single pitch clip."""
+
+    throwing_hand: Literal["right", "left"]
+    release_frame_index: int
+    release_time_sec: float
+    release_x: float
+    release_y: float
+    arm_slot_deg: float
+    peak_wrist_speed: float
+
+
+class PitchClipSegment(BaseModel):
+    """Segment bounds within the source broadcast video."""
+
+    start_frame: int = 0
+    end_frame: int = 0
+    start_sec: float
+    end_sec: float
+    duration_sec: float
+
+
+class PitchClipSummary(BaseModel):
+    """Summary metadata and release analysis for one selected pitch clip."""
+
+    label: str
+    matchup: str
+    segment: PitchClipSegment
+    valid_pose_frames: int
+    total_frames: int
+    release: PitchClipRelease
+
+
+class PitchDeltas(BaseModel):
+    """Differences between Clip B and Clip A release metrics."""
+
+    delta_release_x: float
+    delta_release_y: float
+    delta_arm_slot_deg: float
+    delta_peak_wrist_speed: float
+
+
+class PitchDemoMedia(BaseModel):
+    """Available server-hosted media URLs for the Pitch Lab demo."""
+
+    comparison_png_url: str | None = None
+    clip_a_url: str | None = None
+    clip_b_url: str | None = None
+    ghost_overlay_url: str | None = None
+
+
+class PitchDemoResponse(BaseModel):
+    """Verified KBO broadcast outing summary for the Pitch Biomechanics Lab."""
+
+    source_title: str
+    source_channel: str
+    source_url: str
+    video_width: int
+    video_height: int
+    video_fps: float
+    video_duration_sec: float
+    total_frames: int
+    detector_model: str
+    pose_model: str
+    total_pitch_segments_found: int
+    background_mse: float
+    clip_a: PitchClipSummary
+    clip_b: PitchClipSummary
+    deltas_b_minus_a: PitchDeltas
+    media: PitchDemoMedia
+
+
+class AblationEntry(BaseModel):
+    """Controlled ablation evaluation result on DS_V2/test."""
+
+    experiment: str
+    description: str
+    map50: float
+    mean_precision: float
+    mean_recall: float
+    cls_err: int
+    bg_fp: int
+    ui_bg_fp: int
+    missed_fn: int
+
+
+class BenchmarkEntry(BaseModel):
+    """Hardware latency/FPS benchmark entry."""
+
+    model_name: str
+    runtime: str
+    precision: str
+    device: str
+    mean_ms: float
+    p50_ms: float
+    p95_ms: float
+    fps: float
+
+
+class DataHygieneSummary(BaseModel):
+    """Verified v1 to DS_V2 data quality audit summary."""
+
+    total_images: int
+    train_images: int
+    val_images: int
+    test_images: int
+    atomic_groups: int
+    v1_leaked_frames: int
+    v1_leakage_pct: float
+    v2_leaked_frames: int
+    v2_leakage_pct: float
+    invalid_labels_removed: int
+    collisions_resolved: int
+
+
+class OpsBenchmarksResponse(BaseModel):
+    """Consolidated Model Ops telemetry and verified benchmark results."""
+
+    dataset_hygiene: DataHygieneSummary
+    ablation: list[AblationEntry]
+    benchmarks: list[BenchmarkEntry]

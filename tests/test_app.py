@@ -143,8 +143,9 @@ def test_predict_validation_and_compare(tmp_path: Path) -> None:
             data={"model_version": "v1", "conf": "0.25", "apply_ui_mask": "true"},
         )
         assert pred.status_code == 200
-        # UI zone detection suppressed
+        # UI zone detection suppressed and latency reported
         assert len(pred.json()["detections"]) == 1
+        assert pred.json()["inference_ms"] >= 0.0
 
         cmp_res = client.post(
             "/api/compare",
@@ -217,3 +218,139 @@ def test_async_video_job_and_sse_stream(tmp_path: Path) -> None:
         assert status_res.status_code == 200
         assert status_res.json()["status"] == "completed"
         assert client.get("/api/jobs/nonexistent").status_code == 404
+
+
+def test_studio_endpoints_natural_samples_and_spa_serving(tmp_path: Path) -> None:
+    samples = tmp_path / "samples"
+    samples.mkdir()
+    for name in ("10.png", "2.png", "1.png"):
+        (samples / name).write_bytes(_make_png_bytes())
+
+    frontend_dist = tmp_path / "frontend_dist"
+    (frontend_dist / "assets").mkdir(parents=True)
+    (frontend_dist / "index.html").write_text(
+        "<!doctype html><html><head><title>KBO Vision Studio</title></head><body>SPA</body></html>",
+        encoding="utf-8",
+    )
+    (frontend_dist / "assets" / "app.js").write_text("// stub", encoding="utf-8")
+
+    pitch_demo = tmp_path / "pitch_demo"
+    pitch_demo.mkdir()
+    docs_assets = tmp_path / "docs_assets"
+    docs_assets.mkdir()
+    (docs_assets / "pitch_ghost_release_comparison.png").write_bytes(_make_png_bytes())
+
+    settings = AppSettings(
+        db_path=tmp_path / "studio.db",
+        storage_dir=tmp_path / "storage",
+        templates_dir=Path(__file__).resolve().parent.parent / "templates",
+        samples_dir=samples,
+        frontend_dist_dir=frontend_dist,
+        pitch_demo_dir=pitch_demo,
+        docs_assets_dir=docs_assets,
+    )
+    app = create_app(
+        settings=settings,
+        v1_detector=_StubDetector("v1:stub", []),
+        v2_detector=_StubDetector("v2:stub", []),
+    )
+
+    with TestClient(app) as client:
+        # SPA index and mounted asset served when frontend/dist exists
+        root = client.get("/")
+        assert root.status_code == 200
+        assert "KBO Vision Studio" in root.text
+        assert client.get("/assets/app.js").status_code == 200
+
+        # Natural numeric ordering for sample frames
+        sample_names = [item["name"] for item in client.get("/api/samples").json()]
+        assert sample_names == ["1.png", "2.png", "10.png"]
+
+        # Pitch demo summary + allowlisted media + traversal block
+        demo = client.get("/api/pitch/demo")
+        assert demo.status_code == 200
+        body = demo.json()
+        assert body["total_pitch_segments_found"] == 7
+        assert body["clip_a"]["release"]["arm_slot_deg"] == 48.66
+        assert body["media"]["comparison_png_url"] == (
+            "/api/pitch/demo/media/pitch_ghost_release_comparison.png"
+        )
+        assert body["media"]["clip_a_url"] is None
+
+        png_res = client.get("/api/pitch/demo/media/pitch_ghost_release_comparison.png")
+        assert png_res.status_code == 200
+        assert client.get("/api/pitch/demo/media/..%2Fstudio.db").status_code == 404
+        assert client.get("/api/pitch/demo/media/secret.txt").status_code == 404
+
+        # Model Ops benchmarks endpoint
+        ops = client.get("/api/ops/benchmarks")
+        assert ops.status_code == 200
+        ops_json = ops.json()
+        assert ops_json["dataset_hygiene"]["v2_leakage_pct"] == 0.0
+        assert len(ops_json["ablation"]) == 5
+        assert len(ops_json["benchmarks"]) == 6
+
+    # Verify dual_clips summary normalization and dynamic segment timestamps
+    import json
+
+    from kbo_cv.app.studio_data import build_pitch_demo_response
+
+    dual_dir = tmp_path / "dual_demo"
+    dual_dir.mkdir()
+    dual_summary = {
+        "detector_model": "exp3_yolov8m_ui_mask",
+        "pose_model": "yolo11m-pose.pt",
+        "source_video": {
+            "mode": "dual_clips",
+            "clip_a": {"width": 1920, "height": 1080, "fps": 60.0, "total_frames": 90, "duration_sec": 1.5},  # noqa: E501
+            "clip_b": {"width": 1920, "height": 1080, "fps": 60.0, "total_frames": 120, "duration_sec": 2.0},  # noqa: E501
+            "combined_frames": 210,
+        },
+        "total_pitch_segments_found": 2,
+        "background_mse": 45.0,
+        "clip_a": {
+            "segment": {"start_sec": 0.0, "end_sec": 1.5, "duration_sec": 1.5},
+            "valid_pose_frames": 40,
+            "total_frames": 90,
+            "release": {
+                "throwing_hand": "right",
+                "release_frame_index": 30,
+                "release_time_sec": 0.5,
+                "release_x": 0.8,
+                "release_y": 1.9,
+                "arm_slot_deg": 45.0,
+                "peak_wrist_speed": 20.0,
+            },
+        },
+        "clip_b": {
+            "segment": {"start_sec": 0.0, "end_sec": 2.0, "duration_sec": 2.0},
+            "valid_pose_frames": 50,
+            "total_frames": 120,
+            "release": {
+                "throwing_hand": "right",
+                "release_frame_index": 35,
+                "release_time_sec": 0.583,
+                "release_x": 0.9,
+                "release_y": 2.0,
+                "arm_slot_deg": 42.0,
+                "peak_wrist_speed": 22.0,
+            },
+        },
+        "deltas_b_minus_a": {
+            "delta_release_x": 0.1,
+            "delta_release_y": 0.1,
+            "delta_arm_slot_deg": -3.0,
+            "delta_peak_wrist_speed": 2.0,
+        },
+    }
+    (dual_dir / "pitch_release_summary.json").write_text(
+        json.dumps(dual_summary), encoding="utf-8"
+    )
+    dual_resp = build_pitch_demo_response(dual_dir, docs_assets)
+    assert dual_resp.video_width == 1920
+    assert dual_resp.video_height == 1080
+    assert dual_resp.video_fps == 60.0
+    assert dual_resp.total_frames == 210
+    assert dual_resp.video_duration_sec == 3.5
+    assert "0.0–1.5s" in dual_resp.clip_a.matchup
+    assert "문현빈" not in dual_resp.clip_a.matchup
